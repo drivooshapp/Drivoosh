@@ -1,3 +1,4 @@
+import { calendarDate, jerusalemClock, lessonInstant } from '../utils/lessonTime.js';
 import { User, Tutor, Booking, Review } from '../models/index.js';
 import { Op } from 'sequelize';
 import { autoCancelExpiredBookings } from '../utils/bookingUtils.js';
@@ -237,16 +238,15 @@ export const getTutorDashboardData = async (req, res) => {
             attributes: ['firstName', 'lastName', 'email', 'phoneNumber', 'city', 'street', 'profileImage']
         });
 
-        const startOfToday = new Date();
-        startOfToday.setHours(0, 0, 0, 0);
-
-        const endOfToday = new Date();
-        endOfToday.setHours(23, 59, 59, 999);
+        const now = new Date();
+        const { date } = jerusalemClock(now);
+        const startOfToday = calendarDate(date);
+        const startOfTomorrow = calendarDate(date, 1);
 
         const todayBookings = await Booking.findAll({
             where: {
                 tutorId: tutor.id,
-                lessonDate: { [Op.between]: [startOfToday, endOfToday] },
+                lessonDate: { [Op.gte]: startOfToday, [Op.lt]: startOfTomorrow },
                 status: { [Op.in]: ['confirmed', 'pending', 'completed'] }
             },
             order: [['startTime', 'ASC']]
@@ -256,9 +256,6 @@ export const getTutorDashboardData = async (req, res) => {
         const completedTodayCount = todayBookings.filter(b => b.status === 'completed').length;
         const pendingTodayCount = todayBookings.filter(b => b.status === 'pending').length;
         const todayUniqueStudents = new Set(todayBookings.map(b => b.studentId)).size;
-
-        const now = new Date();
-        const currentTimeString = now.toTimeString().split(' ')[0];
 
         const futureBookings = await Booking.findAll({
             where: {
@@ -276,17 +273,9 @@ export const getTutorDashboardData = async (req, res) => {
             order: [['lessonDate', 'ASC'], ['startTime', 'ASC']]
         });
 
-        const nextBooking = futureBookings.find(b => {
-            const bookingDate = new Date(b.lessonDate);
-            bookingDate.setHours(0, 0, 0, 0);
-
-            if (bookingDate > startOfToday) {
-                return true;
-            }
-
-            const lessonEndTime = b.endTime;
-            return lessonEndTime > currentTimeString;
-        }) || null;
+        const nextBooking = futureBookings.find(
+            booking => lessonInstant(booking.lessonDate, booking.endTime) > now
+        ) || null;
 
         let studentFullName = '';
         if (nextBooking && nextBooking.student) {
@@ -297,14 +286,18 @@ export const getTutorDashboardData = async (req, res) => {
             where: { tutorId: tutor.id, status: 'pending' }
         });
 
-        const pendingGoalsBooking = await Booking.findOne({
+        const confirmedBookings = await Booking.findAll({
             where: {
                 tutorId: tutor.id,
                 status: 'confirmed',
-                lessonDate: { [Op.lt]: startOfToday }
+                lessonDate: { [Op.lt]: startOfTomorrow }
             },
-            order: [['lessonDate', 'DESC']]
+            include: [{ model: User, as: 'student', attributes: ['firstName', 'lastName'] }],
+            order: [['lessonDate', 'DESC'], ['endTime', 'DESC']]
         });
+        const pendingGoalsBooking = confirmedBookings.find(
+            booking => lessonInstant(booking.lessonDate, booking.endTime) <= now
+        );
 
         return res.status(200).json({
             tutor: {
@@ -343,7 +336,11 @@ export const getTutorDashboardData = async (req, res) => {
                 } : null,
                 urgentAlerts: {
                     hasPendingGoals: !!pendingGoalsBooking,
-                    pendingGoalsStudentId: pendingGoalsBooking ? pendingGoalsBooking.studentId : null,
+                    pendingGoalsStudentId: pendingGoalsBooking?.studentId ?? null,
+                    pendingGoalsBookingId: pendingGoalsBooking?.id ?? null,
+                    pendingGoalsStudentName: pendingGoalsBooking?.student
+                        ? `${pendingGoalsBooking.student.firstName} ${pendingGoalsBooking.student.lastName || ''}`.trim()
+                        : null,
                     totalPendingRequests: totalPendingCount
                 },
                 systemStatus: {
@@ -371,17 +368,14 @@ export const getTutorWeeklySchedule = async (req, res) => {
             return res.status(400).json({ message: 'Tutor ID is missing' });
         }
 
-        const startOfToday = new Date();
-        startOfToday.setHours(0, 0, 0, 0);
-
-        const endOfSeventhDay = new Date();
-        endOfSeventhDay.setDate(startOfToday.getDate() + 6);
-        endOfSeventhDay.setHours(23, 59, 59, 999);
+        const { date } = jerusalemClock();
+        const startOfToday = calendarDate(date);
+        const endOfWeek = calendarDate(date, 7);
 
         const rawBookingsCount = await Booking.count({
             where: {
                 tutorId: tutorId,
-                lessonDate: { [Op.between]: [startOfToday, endOfSeventhDay] },
+                lessonDate: { [Op.gte]: startOfToday, [Op.lt]: endOfWeek },
                 status: { [Op.in]: ['pending', 'confirmed', 'completed'] }
             }
         });
@@ -390,7 +384,7 @@ export const getTutorWeeklySchedule = async (req, res) => {
             where: {
                 tutorId: tutorId,
                 lessonDate: {
-                    [Op.between]: [startOfToday, endOfSeventhDay]
+                    [Op.gte]: startOfToday, [Op.lt]: endOfWeek
                 },
                 status: {
                     [Op.in]: ['pending', 'confirmed', 'completed']

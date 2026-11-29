@@ -1,3 +1,4 @@
+import { calendarDate, lessonDay } from '../../utils/lessonTime';
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, StatusBar, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -45,7 +46,7 @@ export default function LessonsHistory({ route, navigation }: any) {
     setModalVisible(true);
   };
 
-  const formatDate = (dateStr: string) => new Date(dateStr).toLocaleDateString('he-IL');
+  const formatDate = (dateStr: string) => calendarDate(lessonDay(dateStr)).toLocaleDateString('he-IL', { timeZone: 'UTC' });
 
   if (loading) return <LoadingScreen />;
 

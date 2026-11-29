@@ -1,3 +1,4 @@
+import { lessonInstant } from '../utils/lessonTime';
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, Platform, Modal, Image, TouchableOpacity, ActivityIndicator, Animated, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -53,6 +54,9 @@ export default function UpcomingLessonModal({
     onRefreshData,
 }: UpcomingLessonModalProps) {
     if (!selectedBooking) return null;
+
+    const lessonEnded = selectedBooking.status === 'confirmed' &&
+        lessonInstant(selectedBooking.lessonDate, selectedBooking.endTime) <= new Date();
 
     const showApproveButton = selectedBooking.status === 'pending' && !bookingConfirmed;
 
@@ -199,7 +203,7 @@ export default function UpcomingLessonModal({
                         >
                             <View style={styles.cardHeaderRow}>
                                 <Ionicons name="sparkles-outline" size={16} color="#0F172A" />
-                                <Text style={styles.premiumCardTitle}>מטרות לימוד והתקדמות</Text>
+                                <Text style={styles.premiumCardTitle}>{lessonEnded ? 'סיום שיעור ועדכון מטרות' : 'מטרות לימוד והתקדמות'}</Text>
                             </View>
                             <View style={styles.cardContentInner}>
                                 <Text style={styles.premiumCardSub}>לחץ לצפייה בכרטיס התלמיד, ניהול יעדים וסימון מדדים</Text>

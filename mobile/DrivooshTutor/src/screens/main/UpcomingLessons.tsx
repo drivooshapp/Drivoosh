@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { calendarDate, jerusalemClock, lessonDay, lessonInstant } from '../../utils/lessonTime';
+import { useFocusEffect } from '@react-navigation/native';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity, ScrollView, Platform, Linking, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Animated } from 'react-native';
@@ -32,7 +34,6 @@ interface DayItem {
   dayName: string;
   dayNum: string;
   isToday: boolean;
-  fullDate: Date;
 }
 
 type FilterStatus = 'all' | 'pending' | 'confirmed' | 'completed';
@@ -52,36 +53,29 @@ export default function UpcomingLessons({ navigation }: any) {
 
   const checkScale = useRef(new Animated.Value(0)).current;
 
-  const generateWeekDays = () => {
+  const generateWeekDays = useCallback(() => {
     const weekDays: DayItem[] = [];
     const daysOfWeek = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
-    const today = new Date();
+    const today = jerusalemClock().date;
 
     for (let i = 0; i < 7; i++) {
-      const current = new Date();
-      current.setDate(today.getDate() + i);
-
-      const dayName = i === 0 ? 'היום' : daysOfWeek[current.getDay()];
-      const dayNum = String(current.getDate()).padStart(2, '0');
-
-      const year = current.getFullYear();
-      const month = String(current.getMonth() + 1).padStart(2, '0');
-      const dayStr = String(current.getDate()).padStart(2, '0');
-      const dateString = `${year}-${month}-${dayStr}`;
+      const current = calendarDate(today, i);
+      const dateString = lessonDay(current);
+      const dayName = i === 0 ? 'היום' : daysOfWeek[current.getUTCDay()];
+      const dayNum = dateString.slice(-2);
 
       weekDays.push({
         dateString,
         dayName,
         dayNum,
         isToday: i === 0,
-        fullDate: current,
       });
     }
     setDays(weekDays);
-    setSelectedDay(weekDays[0]);
-  };
+    setSelectedDay(previous => weekDays.find(day => day.dateString === previous?.dateString) ?? weekDays[0]);
+  }, []);
 
-  const fetchSchedule = async () => {
+  const fetchSchedule = useCallback(async () => {
     try {
       const response = await apiClient.get('tutor/weeklySchedule');
       if (response.data.success) {
@@ -93,17 +87,17 @@ export default function UpcomingLessons({ navigation }: any) {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, []);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     generateWeekDays();
     fetchSchedule();
-  }, []);
+  }, [fetchSchedule, generateWeekDays]));
 
   useEffect(() => {
     if (!selectedDay) return;
 
-    let filtered = allBookings.filter(b => b.lessonDate.substring(0, 10) === selectedDay.dateString);
+    let filtered = allBookings.filter(b => lessonDay(b.lessonDate) === selectedDay.dateString);
 
     if (activeFilter !== 'all') {
       filtered = filtered.filter(b => b.status === activeFilter);
@@ -164,9 +158,10 @@ export default function UpcomingLessons({ navigation }: any) {
               style: 'default',
               onPress: () => {
                 if (navigation) {
-                  navigation.navigate("AllStudents", {
+                  navigation.navigate("StudentsStack", {
+                    initial: false,
                     screen: "ProgressFormScreen",
-                    params: { studentId, studentName }
+                    params: { studentId, studentName, bookingId: errorData.bookingId }
                   });
                 }
               }
@@ -225,10 +220,7 @@ export default function UpcomingLessons({ navigation }: any) {
     if (!selectedDay) return '';
     if (selectedDay.isToday) return 'היום';
 
-    const today = new Date();
-    const tomorrow = new Date();
-    tomorrow.setDate(today.getDate() + 1);
-    const tomorrowStr = tomorrow.toISOString().split('T')[0];
+    const tomorrowStr = lessonDay(calendarDate(jerusalemClock().date, 1));
 
     if (selectedDay.dateString === tomorrowStr) return 'מחר';
 
@@ -290,7 +282,7 @@ export default function UpcomingLessons({ navigation }: any) {
     );
   };
 
-  const currentDayTotal = allBookings.filter(b => b.lessonDate.substring(0, 10) === selectedDay?.dateString);
+  const currentDayTotal = allBookings.filter(b => lessonDay(b.lessonDate) === selectedDay?.dateString);
   const completedCount = currentDayTotal.filter(b => b.status === 'completed').length;
 
   if (loading) return <LoadingScreen />;
@@ -384,9 +376,13 @@ export default function UpcomingLessons({ navigation }: any) {
           setModalVisible(false);
           if (navigation && selectedBooking) {
             navigation.navigate("StudentsStack", {
+              initial: false,
               screen: "ProgressFormScreen",
               params: {
                 studentId: selectedBooking.student?.id,
+                bookingId: selectedBooking.status === 'confirmed' &&
+                  lessonInstant(selectedBooking.lessonDate, selectedBooking.endTime) <= new Date()
+                  ? selectedBooking.id : undefined,
                 studentName: `${selectedBooking.student?.firstName} ${selectedBooking.student?.lastName}`
               }
             });

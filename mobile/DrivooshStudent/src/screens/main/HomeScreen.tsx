@@ -1,3 +1,4 @@
+import { calendarDate, jerusalemClock, lessonDay, lessonInstant } from '../../utils/lessonTime';
 import LoadingScreen from '@/src/components/LoadingScreen';
 import ProgressCircle from '@/src/components/ProgressCircle';
 import { Ionicons } from '@expo/vector-icons';
@@ -39,23 +40,19 @@ interface Lesson {
 }
 
 const getGreetingByTime = () => {
-  const h = new Date().getHours();
+  const h = Number(jerusalemClock().time.slice(0, 2));
   if (h < 12) return 'בוקר טוב';
   if (h < 18) return 'צהריים טובים';
   return 'ערב טוב';
 };
 
-const getLessonDateTime = (l: Lesson) => {
-  const datePart = l.lessonDate.split('T')[0];
-  const timePart = l.startTime.length === 5 ? `${l.startTime}:00` : l.startTime;
-  return new Date(`${datePart}T${timePart}`);
-};
+const getLessonDateTime = (lesson: Lesson) => lessonInstant(lesson.lessonDate, lesson.startTime);
 
-const formatDate = (d: string) =>
-  new Date(d).toLocaleDateString('he-IL');
+const formatDate = (date: string) =>
+  calendarDate(lessonDay(date)).toLocaleDateString('he-IL', { timeZone: 'UTC' });
 
-const getDayName = (d: string) =>
-  ['יום ראשון', 'יום שני', 'יום שלישי', 'יום רביעי', 'יום חמישי', 'יום שישי', 'יום שבת'][new Date(d).getDay()];
+const getDayName = (date: string) =>
+  calendarDate(lessonDay(date)).toLocaleDateString('he-IL', { weekday: 'long', timeZone: 'UTC' });
 
 export default function HomeScreen({ navigation }: any) {
   const [userId, setUserId] = useState<string | null>(null);
@@ -118,7 +115,7 @@ export default function HomeScreen({ navigation }: any) {
         const completedWithCurrentTutor = bookings.filter(b => {
           const isMyCurrentTutor = b.tutorId === tutor;
           const isCompleted = b.status === 'completed' ||
-            new Date(`${b.lessonDate.split('T')[0]}T${b.endTime}`) < now;
+            lessonInstant(b.lessonDate, b.endTime) <= now;
 
           return isMyCurrentTutor && isCompleted;
         }).length;

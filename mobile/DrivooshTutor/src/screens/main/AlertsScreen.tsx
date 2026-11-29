@@ -55,6 +55,7 @@ export default function AlertsScreen({ navigation }: any) {
       case NOTIFICATION_TYPES.STUDENT_QUIT_PENDING_GOALS:
         const studentFullName = `${notification.student?.firstName} ${notification.student?.lastName}`
         navigation.navigate("StudentsStack", {
+          initial: false,
           screen: "ProgressFormScreen",
           params: {
             studentId: notification.student?.id || notification.studentId,

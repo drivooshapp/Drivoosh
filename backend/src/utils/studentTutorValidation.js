@@ -1,3 +1,4 @@
+import { lessonInstant } from './lessonTime.js';
 import Booking from '../models/Booking.js';
 import Notification, { NOTIFICATION_TYPES } from '../models/Notification.js';
 import User from '../models/User.js';
@@ -10,29 +11,9 @@ export const validateStudentCanDisconnectOrSwitchTutor = async (studentId, tutor
 
     const now = new Date();
 
-    let hasPastConfirmed = false;
-
-    bookings.forEach(b => {
-        if (b.status !== 'confirmed') return;
-
-        let lessonDateTime;
-
-        if (typeof b.lessonDate === 'string' && b.lessonDate.includes('-')) {
-            const [year, month, day] = b.lessonDate.split('-').map(Number);
-            const [hours, minutes] = (b.startTime || '00:00').split(':').map(Number);
-            lessonDateTime = new Date(year, month - 1, day, hours, minutes);
-        } else {
-            lessonDateTime = new Date(b.lessonDate);
-            if (b.startTime) {
-                const [hours, minutes] = b.startTime.split(':').map(Number);
-                lessonDateTime.setHours(hours, minutes, 0, 0);
-            }
-        }
-
-        if (lessonDateTime.getTime() < now.getTime()) {
-            hasPastConfirmed = true;
-        }
-    });
+    const hasPastConfirmed = bookings.some(
+        booking => booking.status === 'confirmed' && lessonInstant(booking.lessonDate, booking.startTime) < now
+    );
 
     if (hasPastConfirmed) {
         const existingNotification = await Notification.findOne({

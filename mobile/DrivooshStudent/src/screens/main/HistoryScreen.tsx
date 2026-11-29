@@ -1,3 +1,4 @@
+import { calendarDate, lessonDay, lessonInstant } from '../../utils/lessonTime';
 import LoadingScreen from '@/src/components/LoadingScreen';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
@@ -48,8 +49,8 @@ export default function HistoryScreen({ navigation }: any) {
       const now = new Date();
       const past = bookings.filter((b) => {
         if (!b.lessonDate || !b.endTime) return false;
-        const end = new Date(`${b.lessonDate.split('T')[0]}T${b.endTime}`);
-        return !isNaN(end.getTime()) && (b.status === 'completed' || end < now);
+        const end = lessonInstant(b.lessonDate, b.endTime);
+        return !isNaN(end.getTime()) && (b.status === 'completed' || end <= now);
       });
       past.sort((a, b) => new Date(b.lessonDate).getTime() - new Date(a.lessonDate).getTime());
       setHistory(past);
@@ -84,7 +85,7 @@ export default function HistoryScreen({ navigation }: any) {
     fetchLessonGoals(lesson.id);
   };
 
-  const formatDate = (dateStr: string) => new Date(dateStr).toLocaleDateString('he-IL');
+  const formatDate = (dateStr: string) => calendarDate(lessonDay(dateStr)).toLocaleDateString('he-IL', { timeZone: 'UTC' });
 
   const renderAvatar = (user?: UserType, customStyle = styles.avatar) => (
     user?.profileImage

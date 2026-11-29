@@ -1,3 +1,4 @@
+import { calendarDate, lessonDay } from '../../utils/lessonTime';
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList, Image, RefreshControl, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -96,11 +97,12 @@ export default function AllHistoryScreen({ navigation }: any) {
   };
 
   const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
+    const date = calendarDate(lessonDay(dateString));
     return date.toLocaleDateString('he-IL', {
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
+      timeZone: 'UTC',
     });
   };
 
@@ -120,6 +122,7 @@ export default function AllHistoryScreen({ navigation }: any) {
         activeOpacity={0.7}
         onPress={() => {
           navigation.navigate("StudentsStack", {
+            initial: false,
             screen: "StudentCart",
             params: { studentId: item.student?.id }
           });

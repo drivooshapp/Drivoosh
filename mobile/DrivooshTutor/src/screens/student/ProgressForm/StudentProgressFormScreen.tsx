@@ -28,7 +28,7 @@ const STAGE_NAMES: Record<StageType, string> = {
 };
 
 export default function StudentGoalsFormScreen({ route, navigation }: any) {
-    const { studentId, studentName } = route.params || {};;
+    const { studentId, studentName, bookingId } = route.params || {};
     const [activeStage, setActiveStage] = useState<StageType>('A');
     const [progressData, setProgressData] = useState<GoalProgress[]>([]);
     const [headerData, setHeaderData] = useState<any>(null);
@@ -102,6 +102,7 @@ export default function StudentGoalsFormScreen({ route, navigation }: any) {
         try {
             await apiClient.post('/goalForm/updateGoalProgress', {
                 studentId,
+                bookingId,
                 goalId: selectedGoal.goalId,
                 rating,
                 notes,
@@ -109,9 +110,9 @@ export default function StudentGoalsFormScreen({ route, navigation }: any) {
             });
             setModalVisible(false);
             fetchFormDetails();
-        } catch (e) {
+        } catch (e: any) {
             console.log("error", e);
-            Alert.alert('שגיאה', 'שמירת ההתקדמות נכשלה');
+            Alert.alert('שגיאה', e.response?.data?.message || 'שמירת ההתקדמות נכשלה');
         }
     };
 
