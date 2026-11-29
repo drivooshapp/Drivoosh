@@ -1,3 +1,4 @@
+import { calendarDate, jerusalemClock, lessonDay, lessonInstant } from '../../utils/lessonTime';
 import apiClient from '@/src/api/apiClient';
 import LoadingScreen from '@/src/components/LoadingScreen';
 import { Ionicons } from '@expo/vector-icons';
@@ -149,12 +150,8 @@ export default function NewBookingScreen({ navigation }: any) {
         }
     };
 
-    const today = new Date();
-    const minDateStr = today.toISOString().split('T')[0];
-
-    const maxDateObj = new Date();
-    maxDateObj.setDate(today.getDate() + 6);
-    const maxDateStr = maxDateObj.toISOString().split('T')[0];
+    const minDateStr = jerusalemClock().date;
+    const maxDateStr = lessonDay(calendarDate(minDateStr, 6));
 
     const selectedDateFormatted = lessonDate.split('/').reverse().join('-');
 
@@ -162,21 +159,9 @@ export default function NewBookingScreen({ navigation }: any) {
         const parts = dateStr.split('/');
         if (parts.length !== 3 || parts[2].length !== 4) return;
 
-        const day = parseInt(parts[0], 10);
-        const month = parseInt(parts[1], 10) - 1;
-        const year = parseInt(parts[2], 10);
-
-        const inputDate = new Date(year, month, day);
-        const now = new Date();
-        now.setHours(0, 0, 0, 0);
-
-        const maxLimit = new Date();
-        maxLimit.setDate(now.getDate() + 6);
-        maxLimit.setHours(23, 59, 59, 999);
-
-        const isValidDate = inputDate.getFullYear() === year &&
-            inputDate.getMonth() === month &&
-            inputDate.getDate() === day;
+        const date = parts.slice().reverse().join('-');
+        const inputDate = calendarDate(date);
+        const isValidDate = Number.isFinite(inputDate.getTime()) && lessonDay(inputDate) === date;
 
         if (!isValidDate) {
             Alert.alert('שגיאה', 'נא להזין תאריך תקין בלוח השנה');
@@ -185,7 +170,7 @@ export default function NewBookingScreen({ navigation }: any) {
             return;
         }
 
-        if (inputDate < now || inputDate > maxLimit) {
+        if (date < minDateStr || date > maxDateStr) {
             Alert.alert('טווח לא חוקי', 'ניתן להזמין שיעור רק לשבוע הקרוב');
             setLessonDate('');
             setAvailableSlots([]);
@@ -243,15 +228,9 @@ export default function NewBookingScreen({ navigation }: any) {
 
         const [d, m, y] = lessonDate.split('/');
         const formattedDateForServer = `${y}-${m}-${d}`;
-        const selectedDate = new Date(formattedDateForServer);
-        const now = new Date();
-
-        if (selectedDate.toDateString() === now.toDateString()) {
-            const [h, min] = startTime.split(':').map(Number);
-            if (h < now.getHours() || (h === now.getHours() && min <= now.getMinutes())) {
-                Alert.alert("שגיאה", "לא ניתן לקבוע שעה שכבר עברה היום");
-                return;
-            }
+        if (!(lessonInstant(formattedDateForServer, startTime) > new Date())) {
+            Alert.alert("שגיאה", "לא ניתן לקבוע שעה שכבר עברה היום");
+            return;
         }
 
         setLoading(true);

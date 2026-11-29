@@ -1,5 +1,6 @@
+import { calendarDate, jerusalemClock, lessonInstant, lessonDay } from '../utils/lessonTime.js';
 import { Booking, Tutor, User, StudentGoalProgress, LessonGoal } from '../models/index.js';
-import { Op, Sequelize } from 'sequelize';
+import { Op } from 'sequelize';
 
 
 
@@ -24,23 +25,25 @@ export const createBooking = async (req, res) => {
 
         const BUFFER_TIME = Number(tutor.BufferTime || 15);
         const lessonDuration = Number(tutor.lessonDuration || 45);
-        const timeParts = startTime.split(':');
-
-        if (timeParts.length !== 2) {
+        if (typeof startTime !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) {
             return res.status(400).json({ message: "פורמט שעה לא תקין" });
         }
 
-        const [hours, minutes] = timeParts.map(Number);
+        const [hours, minutes] = startTime.split(':').map(Number);
         const startTotalMinutes = hours * 60 + minutes;
         const endTotalMinutes = startTotalMinutes + lessonDuration;
 
-        const startOfDay = new Date(`${lessonDate}T00:00:00`);
-        const endOfDay = new Date(`${lessonDate}T23:59:59`);
+        const startOfDay = calendarDate(lessonDate);
+        const nextDay = calendarDate(lessonDate, 1);
+        if (!Number.isFinite(startOfDay.getTime()) || lessonDay(startOfDay) !== lessonDate ||
+            !(lessonInstant(lessonDate, startTime) > new Date())) {
+            return res.status(400).json({ message: "תאריך או שעת שיעור לא תקינים" });
+        }
 
         const overlappingBookings = await Booking.findAll({
             where: {
                 tutorId,
-                lessonDate: { [Op.between]: [startOfDay, endOfDay] },
+                lessonDate: { [Op.gte]: startOfDay, [Op.lt]: nextDay },
                 status: { [Op.ne]: 'cancelled' }
             }
         });
@@ -68,7 +71,7 @@ export const createBooking = async (req, res) => {
         const newBooking = await Booking.create({
             studentId,
             tutorId,
-            lessonDate,
+            lessonDate: startOfDay,
             pickupLocation,
             startTime,
             endTime: finalEndTime,
@@ -202,34 +205,17 @@ export const getAvailableSlots = async (req, res) => {
         const lessonDuration = Number(tutor.lessonDuration);
 
         const now = new Date();
-
-        const todayStr = new Intl.DateTimeFormat('en-CA', {
-            timeZone: 'Asia/Jerusalem',
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit'
-        }).format(now);
-
-        if (date < todayStr) {
+        const { date: todayStr } = jerusalemClock(now);
+        const startOfDay = calendarDate(date);
+        const nextDay = calendarDate(date, 1);
+        if (!Number.isFinite(startOfDay.getTime()) || lessonDay(startOfDay) !== date || date < todayStr) {
             return res.status(200).json([]);
         }
-
-        const israelTimeStr = now.toLocaleTimeString('en-GB', {
-            timeZone: 'Asia/Jerusalem',
-            hour12: false,
-            hour: '2-digit',
-            minute: '2-digit'
-        });
-        const [currH, currM] = israelTimeStr.split(':').map(Number);
-        const currentTotalMinutes = currH * 60 + currM;
-
-        const startOfDay = new Date(`${date}T00:00:00.000Z`);
-        const endOfDay = new Date(`${date}T23:59:59.999Z`);
 
         const existingBookings = await Booking.findAll({
             where: {
                 tutorId,
-                lessonDate: { [Op.between]: [startOfDay, endOfDay] },
+                lessonDate: { [Op.gte]: startOfDay, [Op.lt]: nextDay },
                 status: { [Op.ne]: 'cancelled' }
             },
             attributes: ['startTime', 'endTime', 'status']
@@ -286,11 +272,7 @@ export const getAvailableSlots = async (req, res) => {
 
             if (isOverlap) return false;
 
-            if (date === todayStr) {
-                if (slotStartMinutes <= currentTotalMinutes + 5) return false;
-            }
-
-            return true;
+            return date !== todayStr || lessonInstant(date, slot).getTime() > now.getTime() + 5 * 60 * 1000;
         });
 
         res.status(200).json(availableSlots);
@@ -391,20 +373,19 @@ export const getBookingById = async (req, res) => {
 export const updateBookingStatus = async (req, res) => {
     try {
         const { bookingId, status } = req.body;
-        const tutorId = req.user.id;
+        if (status === 'completed') return completeBooking(req, res);
 
+        const tutorId = req.user.tutorId;
+        if (req.user.role !== 'tutor' || !tutorId) {
+            return res.status(403).json({ message: "אין הרשאה לעדכן שיעור" });
+        }
         const booking = await Booking.findOne({ where: { id: bookingId, tutorId } });
-
         if (!booking) return res.status(404).json({ message: "הזמנה לא נמצאה" });
 
-        booking.status = status;
-
-        await booking.save();
-
-        res.status(200).json({ message: `הסטטוס עודכן ל-${status}`, booking });
-
+        await booking.update({ status });
+        return res.status(200).json({ message: `הסטטוס עודכן ל-${status}`, booking });
     } catch (error) {
-        res.status(500).json({ message: "שגיאה בעדכון הסטטוס" });
+        return res.status(500).json({ message: "שגיאה בעדכון הסטטוס" });
     }
 };
 
@@ -413,8 +394,17 @@ export const getGoalsBooking = async (req, res) => {
     const { bookingId } = req.params;
 
     try {
+        const { id, role, tutorId } = req.user;
+        if (role !== 'student' && (role !== 'tutor' || !tutorId)) {
+            return res.status(403).json({ message: "אין הרשאה לצפות במטרות השיעור" });
+        }
+        const booking = await Booking.findOne({
+            where: { id: bookingId, ...(role === 'student' ? { studentId: id } : { tutorId }) }
+        });
+        if (!booking) return res.status(404).json({ message: "השיעור לא נמצא" });
+
         const goals = await StudentGoalProgress.findAll({
-            where: { lessonId: bookingId },
+            where: { lessonId: bookingId, studentId: booking.studentId },
             include: [{
                 model: LessonGoal,
                 as: 'goalDetails',
@@ -455,7 +445,7 @@ export const getGoalsBooking = async (req, res) => {
 
 //             const hoursLeft = (lessonFullDateTime - now) / (1000 * 60 * 60);
 
-//             if (hoursLeft < 24) {
+//             if (!Number.isFinite(hoursLeft) || hoursLeft < 24) {
 //                 return res.status(200).json({
 //                     success: false,
 //                     message: "ביטול פחות מ-24 שעות לפני השיעור דורש תיאום טלפוני מול המורה"
@@ -503,13 +493,11 @@ export const cancelBooking = async (req, res) => {
         if (userRole === 'student') {
             try {
                 const now = new Date();
-                const lessonDateObj = new Date(booking.lessonDate);
-                const datePart = lessonDateObj.toISOString().split('T')[0];
-                const lessonFullDateTime = new Date(`${datePart}T${booking.startTime}`);
+                const lessonFullDateTime = lessonInstant(booking.lessonDate, booking.startTime);
 
                 const hoursLeft = (lessonFullDateTime - now) / (1000 * 60 * 60);
 
-                if (hoursLeft < 24) {
+                if (!Number.isFinite(hoursLeft) || hoursLeft < 24) {
                     return res.status(200).json({
                         success: false,
                         message: "ביטול פחות מ-24 שעות לפני השיעור דורש תיאום טלפוני מול המורה"
@@ -537,33 +525,38 @@ export const cancelBooking = async (req, res) => {
 export const confirmBooking = async (req, res) => {
     try {
         const { bookingId } = req.params;
-        const tutorId = req.user.tutorId;
+        const { role, tutorId } = req.user;
+        if (role !== 'tutor' || !tutorId) {
+            return res.status(403).json({ message: "אין הרשאה לאשר שיעור" });
+        }
 
         const booking = await Booking.findOne({ where: { id: bookingId, tutorId } });
         if (!booking) {
             return res.status(404).json({ message: "השיעור לא נמצא" });
         }
 
-        const lastPastConfirmedBooking = await Booking.findOne({
+        const now = new Date();
+        const confirmedBookings = await Booking.findAll({
             where: {
-                tutorId: tutorId,
+                tutorId,
                 studentId: booking.studentId,
                 status: 'confirmed',
-                [Op.and]: [
-                    Booking.sequelize.literal(`CAST(CONCAT("lessonDate"::date, ' ', "endTime") AS TIMESTAMP) <= NOW()`)
-                ]
+                lessonDate: { [Op.lt]: calendarDate(jerusalemClock(now).date, 1) }
             },
-            order: [['lessonDate', 'DESC'], ['endTime', 'DESC']],
-            limit: 1
+            order: [['lessonDate', 'DESC'], ['endTime', 'DESC']]
         });
+        const lastPastConfirmedBooking = confirmedBookings.find(
+            lesson => lessonInstant(lesson.lessonDate, lesson.endTime) <= now
+        );
 
         if (lastPastConfirmedBooking) {
-            const formattedDate = new Date(lastPastConfirmedBooking.lessonDate).toLocaleDateString('he-IL');
+            const formattedDate = calendarDate(lessonDay(lastPastConfirmedBooking.lessonDate)).toLocaleDateString('he-IL', { timeZone: 'UTC' });
 
             return res.status(400).json({
                 success: false,
                 subErrorCode: 'GOALS_NOT_FILLED',
                 studentId: booking.studentId,
+                bookingId: lastPastConfirmedBooking.id,
                 message: `יש למלא מטרות בטופס עבור השיעור האחרון שהסתיים ב-${formattedDate} לפני שתוכל לאשר שיעורים חדשים.`
             });
         }
@@ -585,22 +578,5 @@ export const confirmBooking = async (req, res) => {
 };
 
 
-export const completeBooking = async (req, res) => {
-    try {
-        const { bookingId } = req.params;
-        const tutorId = req.user.tutorId;
-
-        const booking = await Booking.findOne({ where: { id: bookingId, tutorId } });
-
-        if (!booking) return res.status(404).json({ message: "השיעור לא נמצא" });
-
-        booking.status = 'completed';
-
-        await booking.save();
-
-        res.status(200).json({ message: "השיעור סומן כבוצע בהצלחה" });
-
-    } catch (error) {
-        res.status(500).json({ message: "שגיאה בעדכון סיום שיעור" });
-    }
-};
+export const completeBooking = (_req, res) =>
+    res.status(409).json({ message: "סיום שיעור מתבצע באמצעות סימון מטרה ושמירתה בטופס המטרות" });

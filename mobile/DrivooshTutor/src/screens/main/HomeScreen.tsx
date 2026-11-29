@@ -1,6 +1,7 @@
+import { calendarDate, jerusalemClock, lessonDay, lessonInstant } from '../../utils/lessonTime';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
-import { StyleSheet, Text, View, ScrollView, TouchableOpacity, Animated, RefreshControl, Easing } from 'react-native';
+import { AppState, StyleSheet, Text, View, ScrollView, TouchableOpacity, Animated, RefreshControl, Easing } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 import apiClient from '../../api/apiClient';
@@ -12,8 +13,8 @@ interface TutorData {
   firstName: string;
   lastName?: string;
   stats: { todayLessons: number; completedToday: number; totalPending: number; };
-  nextLesson: { pickupLocation: string; startTime: string; endTime: string; lessonDate?: string; studentName?: string } | null;
-  urgentAlerts: { hasPendingGoals: boolean; pendingGoalsStudentId: string | null; totalPendingRequests: number; };
+  nextLesson: { id: string; pickupLocation: string; startTime: string; endTime: string; lessonDate?: string; date?: string; studentId: string; studentName?: string } | null;
+  urgentAlerts: { hasPendingGoals: boolean; pendingGoalsStudentId: string | null; pendingGoalsBookingId?: string; pendingGoalsStudentName?: string; totalPendingRequests: number; };
 }
 
 interface NotificationItem {
@@ -93,6 +94,7 @@ const AnimatedCoffeeIcon = () => {
 };
 
 export default function HomeScreen({ navigation }: any) {
+  const [now, setNow] = useState(() => new Date());
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [tutor, setTutor] = useState<TutorData | null>(null);
@@ -103,7 +105,7 @@ export default function HomeScreen({ navigation }: any) {
   const percentPopAnim = useRef(new Animated.Value(0.9)).current;
 
   const getGreeting = () => {
-    const hour = new Date().getHours();
+    const hour = Number(jerusalemClock(now).time.slice(0, 2));
     if (hour >= 5 && hour < 12) return 'בוקר טוב';
     if (hour >= 12 && hour < 18) return 'צהריים טובים';
     if (hour >= 18 && hour < 22) return 'ערב טוב';
@@ -120,31 +122,25 @@ export default function HomeScreen({ navigation }: any) {
 
   const formatLessonDate = (dateString?: string) => {
     if (!dateString) return 'תאריך לא זמין';
-    const lessonDate = new Date(dateString);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const compareDate = new Date(lessonDate);
-    compareDate.setHours(0, 0, 0, 0);
-
-    const diffTime = compareDate.getTime() - today.getTime();
-    const diffDays = Math.round(diffTime / (1000 * 3600 * 24));
-
-    if (diffDays === 0) return 'היום';
-    if (diffDays === 1) return 'מחר';
-    return `${lessonDate.getDate()}.${lessonDate.getMonth() + 1}`;
+    const date = lessonDay(dateString);
+    const today = jerusalemClock(now).date;
+    if (date === today) return 'היום';
+    if (date === lessonDay(calendarDate(today, 1))) return 'מחר';
+    const [, month, day] = date.split('-');
+    return day ? `${Number(day)}.${Number(month)}` : '';
   };
 
   const formatTime = (timeString?: string) => {
     if (!timeString) return '';
     if (timeString.includes('T')) {
       const dateObj = new Date(timeString);
-      return dateObj.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+      return dateObj.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' });
     }
     const parts = timeString.split(':');
     return parts.length >= 2 ? `${parts[0]}:${parts[1]}` : timeString;
   };
 
-  const fetchDashboard = async () => {
+  const fetchDashboard = useCallback(async () => {
     try {
       const [dashboardRes, notificationsRes] = await Promise.all([
         apiClient.get('/tutor/dashboard'),
@@ -162,13 +158,40 @@ export default function HomeScreen({ navigation }: any) {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, []);
 
-  useFocusEffect(
-    useCallback(() => {
+  const nextLesson = tutor?.nextLesson;
+  const nextDate = nextLesson?.lessonDate || nextLesson?.date;
+  const startsAt = nextLesson && nextDate ? lessonInstant(nextDate, nextLesson.startTime).getTime() : NaN;
+  const endsAt = nextLesson && nextDate ? lessonInstant(nextDate, nextLesson.endTime).getTime() : NaN;
+  const nowMs = now.getTime();
+  const inProgress = startsAt <= nowMs && nowMs < endsAt;
+  const displayedLesson = endsAt <= nowMs ? null : nextLesson;
+  const pendingGoalsStudentId = endsAt <= nowMs
+    ? nextLesson?.studentId
+    : tutor?.urgentAlerts.pendingGoalsStudentId;
+
+  useFocusEffect(useCallback(() => {
+    const onActive = () => {
+      setNow(new Date());
       fetchDashboard();
-    }, [])
-  );
+    };
+    onActive();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') onActive();
+    });
+    return () => subscription.remove();
+  }, [fetchDashboard]));
+
+  useFocusEffect(useCallback(() => {
+    const midnight = lessonInstant(calendarDate(jerusalemClock(now).date, 1), '00:00').getTime();
+    const boundary = Math.min(midnight, ...[startsAt, endsAt].filter(time => time > nowMs));
+    const timer = setTimeout(() => {
+      setNow(new Date());
+      if (boundary === endsAt || boundary === midnight) fetchDashboard();
+    }, Math.max(0, boundary - Date.now()));
+    return () => clearTimeout(timer);
+  }, [endsAt, fetchDashboard, now, nowMs, startsAt]));
 
   useEffect(() => {
     if (tutor) {
@@ -346,18 +369,18 @@ export default function HomeScreen({ navigation }: any) {
         </View>
       </Animated.View>
 
-      <Text style={styles.sectionLabel}>השיעור הקרוב</Text>
-      {tutor?.nextLesson ? (
+      <Text style={styles.sectionLabel}>{inProgress ? 'שיעור מתקיים כעת' : 'השיעור הקרוב'}</Text>
+      {displayedLesson ? (
         <TouchableOpacity style={styles.lessonCard} activeOpacity={0.7} onPress={() => navigation?.navigate('UpcomingLessons')}>
           <View style={styles.lessonTimeBadge}>
-            <Text style={styles.dateTagText}>{formatLessonDate(tutor.nextLesson.lessonDate)}</Text>
-            <Text style={styles.timeText}>{formatTime(tutor.nextLesson.startTime)}</Text>
-            <Text style={styles.timeSubText}>{formatTime(tutor.nextLesson.endTime)}</Text>
+            <Text style={styles.dateTagText}>{formatLessonDate(nextDate)}</Text>
+            <Text style={styles.timeText}>{formatTime(displayedLesson.startTime)}</Text>
+            <Text style={styles.timeSubText}>{formatTime(displayedLesson.endTime)}</Text>
           </View>
 
           <View style={styles.lessonInfo}>
-            <Text style={styles.lessonTitle}>{tutor.nextLesson.studentName || ''}</Text>
-            <Text style={styles.lessonSub} numberOfLines={1}>{tutor.nextLesson.pickupLocation}</Text>
+            <Text style={styles.lessonTitle}>{displayedLesson.studentName || ''}</Text>
+            <Text style={styles.lessonSub} numberOfLines={1}>{displayedLesson.pickupLocation}</Text>
           </View>
 
           <Ionicons name="chevron-back" size={16} color="#94A3B8" />
@@ -366,6 +389,26 @@ export default function HomeScreen({ navigation }: any) {
         <View style={styles.emptyBox}>
           <Text style={styles.emptyText}>אין שיעורים נוספים להיום</Text>
         </View>
+      )}
+
+      {pendingGoalsStudentId && (
+        <TouchableOpacity
+          style={styles.alertRow}
+          activeOpacity={0.7}
+          onPress={() => navigation.navigate('StudentsStack', {
+            screen: 'ProgressFormScreen',
+            params: {
+              studentId: pendingGoalsStudentId,
+              studentName: endsAt <= nowMs ? nextLesson?.studentName : tutor?.urgentAlerts.pendingGoalsStudentName,
+              bookingId: endsAt <= nowMs ? nextLesson?.id : tutor?.urgentAlerts.pendingGoalsBookingId,
+            },
+            initial: false,
+          })}
+        >
+          <Ionicons name="checkmark-circle-outline" size={16} color="#00C2E8" />
+          <Text style={styles.alertText}>עדכון מטרות השיעור</Text>
+          <Ionicons name="chevron-back" size={14} color="#64748B" />
+        </TouchableOpacity>
       )}
 
       {totalPendingNotificationsCount > 0 && (

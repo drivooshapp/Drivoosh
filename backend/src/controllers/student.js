@@ -1,3 +1,4 @@
+import { lessonInstant, lessonDay } from '../utils/lessonTime.js';
 import { model } from "mongoose";
 import { Op } from "sequelize";
 import { User, Tutor, Booking, Notification } from "../models/index.js";
@@ -110,37 +111,22 @@ export const getStudentProfile = async (req, res) => {
 
         const now = new Date();
         const nextLesson = bookings.find(b =>
-            (b.status === "pending" || b.status === "confirmed") && new Date(b.lessonDate) >= now
+            (b.status === "pending" || b.status === "confirmed") && lessonInstant(b.lessonDate, b.endTime) > now
         ) || null;
 
-        const pastLessons = bookings.filter(b => new Date(b.lessonDate) < now);
+        const pastLessons = bookings.filter(b => lessonInstant(b.lessonDate, b.endTime) <= now);
         const lastLesson = pastLessons[pastLessons.length - 1] || null;
 
-        const hasUncompletedPastConfirmedLesson = currentTutorBookings.some(b => {
-            if (b.status !== 'confirmed') return false;
-
-            const dateOnly = b.lessonDate instanceof Date
-                ? b.lessonDate.toISOString().split('T')[0]
-                : String(b.lessonDate).split('T')[0];
-
-            const lessonDateTime = new Date(`${dateOnly}T${b.endTime || '23:59:59'}`);
-
-            if (isNaN(lessonDateTime.getTime())) {
-                return false;
-            }
-
-            const isPast = lessonDateTime < now;
-
-            return isPast;
-        });
+        const hasUncompletedPastConfirmedLesson = currentTutorBookings.some(
+            booking => booking.status === 'confirmed' && lessonInstant(booking.lessonDate, booking.endTime) <= now
+        );
 
         const monthsMap = {};
         const monthNamesHe = ["ינו׳", "פבר׳", "מרץ", "אפר׳", "מאי", "יוני", "יולי", "אוג׳", "ספט׳", "אוק׳", "נוב׳", "דצמ׳"];
 
         completedLessons.forEach(b => {
-            const date = new Date(b.lessonDate);
-            const monthIndex = date.getMonth();
-            const year = date.getFullYear();
+            const [year, month] = lessonDay(b.lessonDate).split('-').map(Number);
+            const monthIndex = month - 1;
             const key = `${year}-${monthIndex}`;
 
             if (!monthsMap[key]) {
@@ -515,18 +501,7 @@ export const selectTutor = async (req, res) => {
 
             const now = new Date();
             for (const booking of allBookings) {
-                let lessonDateTime;
-                if (typeof booking.lessonDate === 'string' && booking.lessonDate.includes('-')) {
-                    const [year, month, day] = booking.lessonDate.split('-').map(Number);
-                    const [hours, minutes] = (booking.startTime || '00:00').split(':').map(Number);
-                    lessonDateTime = new Date(year, month - 1, day, hours, minutes);
-                } else {
-                    lessonDateTime = new Date(booking.lessonDate);
-                    if (booking.startTime) {
-                        const [hours, minutes] = booking.startTime.split(':').map(Number);
-                        lessonDateTime.setHours(hours, minutes, 0, 0);
-                    }
-                }
+                const lessonDateTime = lessonInstant(booking.lessonDate, booking.startTime);
 
                 if (lessonDateTime.getTime() >= now.getTime()) {
                     booking.status = 'cancelled';
@@ -587,18 +562,7 @@ export const unselectTutor = async (req, res) => {
 
             const now = new Date();
             for (const booking of allBookings) {
-                let lessonDateTime;
-                if (typeof booking.lessonDate === 'string' && booking.lessonDate.includes('-')) {
-                    const [year, month, day] = booking.lessonDate.split('-').map(Number);
-                    const [hours, minutes] = (booking.startTime || '00:00').split(':').map(Number);
-                    lessonDateTime = new Date(year, month - 1, day, hours, minutes);
-                } else {
-                    lessonDateTime = new Date(booking.lessonDate);
-                    if (booking.startTime) {
-                        const [hours, minutes] = booking.startTime.split(':').map(Number);
-                        lessonDateTime.setHours(hours, minutes, 0, 0);
-                    }
-                }
+                const lessonDateTime = lessonInstant(booking.lessonDate, booking.startTime);
 
                 if (lessonDateTime.getTime() >= now.getTime()) {
                     booking.status = 'cancelled';

@@ -4,7 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 
 export default function ProgressFormScreen({ route, navigation }: any) {
-    const { studentId, studentName } = route.params;
+    const { studentId, studentName, bookingId } = route.params;
     
     return (
         <View style={styles.container}>
@@ -35,7 +35,7 @@ export default function ProgressFormScreen({ route, navigation }: any) {
 
                 <TouchableOpacity
                     style={[styles.actionCard, styles.actionCardPrimary]}
-                    onPress={() => navigation.navigate("GoalsForm", { studentId, studentName })}
+                    onPress={() => navigation.navigate("GoalsForm", { studentId, studentName, bookingId })}
                     activeOpacity={0.7}
                 >
                     <View style={[styles.iconContainer, styles.iconContainerPrimary]}>

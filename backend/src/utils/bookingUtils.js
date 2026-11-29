@@ -1,11 +1,12 @@
+import { calendarDate, jerusalemClock } from './lessonTime.js';
 import { Op } from "sequelize";
 import Booking from "../models/Booking.js";
 
 export const autoCancelExpiredBookings = async () => {
   try {
-    const now = new Date();
-    const currentDate = now.toISOString().split("T")[0];
-    const currentTime = now.toTimeString().substring(0, 5);
+    const { date, time } = jerusalemClock();
+    const currentDate = calendarDate(date);
+    const nextDate = calendarDate(date, 1);
 
     await Booking.update(
       { status: "cancelled" },
@@ -15,8 +16,8 @@ export const autoCancelExpiredBookings = async () => {
           [Op.or]: [
             { lessonDate: { [Op.lt]: currentDate } },
             {
-              lessonDate: currentDate,
-              startTime: { [Op.lt]: currentTime }
+              lessonDate: { [Op.gte]: currentDate, [Op.lt]: nextDate },
+              startTime: { [Op.lt]: time }
             }
           ]
         }

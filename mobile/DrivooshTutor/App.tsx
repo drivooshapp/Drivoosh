@@ -6,7 +6,7 @@ import { Image, StatusBar, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import apiClient from './src/api/apiClient';
 import { createDrawerNavigator, DrawerContentScrollView, DrawerItem, DrawerItemList, } from '@react-navigation/drawer';
-import { NavigationContainer, useNavigation, useFocusEffect } from '@react-navigation/native';
+import { DrawerActions, NavigationContainer, StackActions, useNavigation, useFocusEffect } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import LoadingScreen from './src/components/LoadingScreen';
 import LoginScreen from './src/screens/auth/LoginScreen';
@@ -202,6 +202,17 @@ function DrawerNavigator({ onLogout, userData: initialUserData }: any) {
             <Drawer.Screen
                 name="StudentsStack"
                 component={StudentCardStack}
+                listeners={({ navigation, route }) => ({
+                    drawerItemPress: event => {
+                        event.preventDefault();
+                        const stackKey = navigation.getState().routes.find(item => item.key === route.key)?.state?.key;
+                        if (stackKey) {
+                            navigation.dispatch({ ...StackActions.popToTop(), target: stackKey });
+                        }
+                        navigation.dispatch(DrawerActions.jumpTo('StudentsStack'));
+                        navigation.dispatch(DrawerActions.closeDrawer());
+                    }
+                })}
                 options={{
                     title: 'התלמידים שלי',
                     drawerLabel: 'התלמידים שלי',
@@ -214,17 +225,6 @@ function DrawerNavigator({ onLogout, userData: initialUserData }: any) {
                         />
                     ),
                 }}
-                listeners={({ navigation }) => ({
-                    drawerItemPress: (e) => {
-                        e.preventDefault();
-
-                        navigation.navigate('StudentsStack', {
-                            screen: 'AllStudents',
-                        });
-
-                        navigation.closeDrawer();
-                    },
-                })}
             />
             <Drawer.Screen
                 name="UpcomingLessons"
