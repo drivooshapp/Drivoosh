@@ -121,7 +121,7 @@ export default function HomeScreen({ navigation }: any) {
   };
 
   const formatLessonDate = (dateString?: string) => {
-    if (!dateString) return '';
+    if (!dateString) return 'תאריך לא זמין';
     const date = lessonDay(dateString);
     const today = jerusalemClock(now).date;
     if (date === today) return 'היום';
