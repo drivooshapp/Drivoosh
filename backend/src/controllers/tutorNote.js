@@ -31,7 +31,6 @@ export const getTutorNotes = async (req, res) => {
             const rawDate = student.studentFields?.tutorSelectedAt || student.createdAt;
 
             const filterDate = new Date(rawDate);
-            filterDate.setHours(0, 0, 0, 0);
 
             const notes = await TutorNote.findAll({
                 where: {
@@ -61,7 +60,7 @@ export const createNote = async (req, res) => {
             return res.status(403).json({ message: "גישה נדחתה. רק מורים יכולים לכתוב הערות." });
         }
 
-        if (!content || content.trim() === "") {
+        if (typeof content !== "string" || content.trim() === "") {
             return res.status(400).json({ message: "תוכן ההערה אינו יכול להיות ריק." });
         }
 

@@ -1,36 +1,17 @@
 import { lessonInstant, lessonDay } from '../utils/lessonTime.js';
-import { model } from "mongoose";
 import { Op } from "sequelize";
 import { User, Tutor, Booking, Notification } from "../models/index.js";
-import { NOTIFICATION_TYPES } from "../models/Notification.js";
+import { NOTIFICATION_STATUS, NOTIFICATION_TYPES } from "../models/Notification.js";
 import { autoCancelExpiredBookings } from "../utils/bookingUtils.js";
 import { validateStudentCanDisconnectOrSwitchTutor } from "../utils/studentTutorValidation.js";
 import { StudentGoalProgress } from "../models/index.js";
-
-
-export const getAllUsers = async (req, res) => {
-    try {
-        const users = await User.findAll({
-            attributes: ['id', 'firstName', 'lastName', 'email', 'role', 'isSetupComplete', 'createdAt']
-        });
-
-        if (!users.length) {
-            return res.status(200).json({ message: "אין משתמשים במערכת", users: [] });
-        }
-
-        res.status(200).json({ users });
-    } catch (error) {
-        console.error("שגיאה בשליפת כל המשתמשים:", error);
-        res.status(500).json({ message: "שגיאת שרת בשליפת משתמשים" });
-    }
-};
 
 
 export const getMyProfile = async (req, res) => {
     try {
         const student = await User.findByPk(req.user.id, {
             attributes:
-                ['id', 'firstName', 'lastName', 'identityNumber', 'email', 'phoneNumber', 'street', 'city', 'profileImage', 'role', 'createdAt', 'studentFields'],
+                ['id', 'firstName', 'lastName', 'identityNumber', 'email', 'phoneNumber', 'street', 'city', 'profileImage', 'role', 'createdAt', 'studentFields', 'isSetupComplete'],
             include: [
                 {
                     model: Tutor,
@@ -65,10 +46,12 @@ export const getMyProfile = async (req, res) => {
 export const getStudentProfile = async (req, res) => {
     const { studentId } = req.params;
     const currentTutorId = req.user.tutorId;
+    if (req.user.role !== "tutor" || !currentTutorId) return res.sendStatus(403);
     try {
         await autoCancelExpiredBookings();
 
-        const student = await User.findByPk(studentId, {
+        const student = await User.findOne({
+            where: { id: studentId, role: "student", myTutor: currentTutorId },
             attributes: ["id", "firstName", "lastName", "email", "phoneNumber", "street", "city", "profileImage", "createdAt", "studentFields"],
             include: [{
                 model: Tutor,
@@ -221,54 +204,39 @@ export const updateStudentProfile = async (req, res) => {
             hasPassedTheory
         } = req.body;
 
+        if (req.user.role !== "student") return res.sendStatus(403);
         const userId = req.user.id;
 
-        const user = await User.findByPk(userId);
+        if ([firstName, lastName, identityNumber, phoneNumber, city, street, profileImage].some(
+            value => value !== undefined && value !== null && typeof value !== 'string'
+        ) || (hasPassedTheory !== undefined && typeof hasPassedTheory !== 'boolean')) return res.sendStatus(400);
 
-        if (!user) {
-            return res.status(404).json({ message: "משתמש לא נמצא" });
-        }
-
-        if (firstName !== undefined) user.firstName = firstName;
-        if (lastName !== undefined) user.lastName = lastName;
-        if (identityNumber !== undefined) user.identityNumber = identityNumber;
-        if (phoneNumber !== undefined) user.phoneNumber = phoneNumber || user.phoneNumber;
-        if (city !== undefined) user.city = city;
-        if (street !== undefined) user.street = street;
-        if (profileImage !== undefined) user.profileImage = profileImage;
-
-        if (hasPassedTheory !== undefined) {
-
-            user.studentFields = {
-                ...(user.studentFields || {}),
-                hasPassedTheory: (hasPassedTheory === true)
-            };
-
-            user.changed('studentFields', true);
-        }
-
-        const isAllFieldsFull =
-            user.firstName?.trim() &&
-            user.lastName?.trim() &&
-            user.identityNumber?.trim() &&
-            user.phoneNumber?.trim() &&
-            user.city?.trim() &&
-            user.street?.trim();
-
-        const theoryPassed = user.studentFields?.hasPassedTheory === true;
-
-        user.isSetupComplete = !!isAllFieldsFull && theoryPassed;
-
-        await user.save();
+        const saved = await User.sequelize.transaction(async transaction => {
+            const user = await User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
+            if (!user) return false;
+            user.set(Object.fromEntries(Object.entries({
+                firstName, lastName, identityNumber, phoneNumber: phoneNumber || undefined, city, street, profileImage
+            }).filter(([, value]) => value !== undefined)));
+            if (hasPassedTheory !== undefined) {
+                user.studentFields = { ...user.studentFields, hasPassedTheory };
+            }
+            user.isSetupComplete = [user.firstName, user.lastName, user.identityNumber, user.phoneNumber,
+                user.city, user.street].every(value => typeof value === 'string' && Boolean(value.trim())) &&
+                user.studentFields?.hasPassedTheory === true;
+            await user.save({ transaction });
+            return true;
+        });
+        if (!saved) return res.sendStatus(404);
 
         const updatedUser = await User.findByPk(userId, {
+            attributes: ["id", "firstName", "lastName", "identityNumber", "email", "phoneNumber", "city", "street", "profileImage", "studentFields", "isSetupComplete"],
             include: [{
                 model: Tutor,
                 as: 'chosenTutor',
                 include: [{
                     model: User,
                     as: 'user',
-                    attributes: ['firstName', 'lastName', 'identityNumber', 'phoneNumber', 'profileImage']
+                    attributes: ['firstName', 'lastName', 'phoneNumber', 'profileImage']
                 }]
             }]
         });
@@ -276,62 +244,52 @@ export const updateStudentProfile = async (req, res) => {
         res.status(200).json({ message: "הפרופיל עודכן בהצלחה", user: updatedUser });
 
     } catch (error) {
-        console.error("Error updating profile:", error);
+        console.error("Student profile update failed");
         res.status(500).json({ message: "שגיאה בעדכון הפרטים" });
     }
 };
 
 
 export const updateExternalLessons = async (req, res) => {
+    const { role, tutorId } = req.user;
+    if (role !== 'tutor' || !tutorId) return res.sendStatus(403);
+    const { studentId } = req.params;
+    const { externalLessonsCount, externalLessonsProofUrl, isVerified } = req.body;
+    if (!Number.isInteger(externalLessonsCount) || externalLessonsCount < 0 || externalLessonsCount > 1000 ||
+        (isVerified !== undefined && typeof isVerified !== 'boolean') ||
+        (externalLessonsProofUrl != null && (typeof externalLessonsProofUrl !== 'string' ||
+            externalLessonsProofUrl.length > 2048 || !/^https:\/\//i.test(externalLessonsProofUrl)))) {
+        return res.status(400).json({ message: 'פרטי השיעורים החיצוניים אינם תקינים' });
+    }
+
     try {
-        const { studentId } = req.params;
-        const { externalLessonsCount, externalLessonsProofUrl, isVerified } = req.body;
-
-        const student = await User.findByPk(studentId);
-        if (!student) {
-            return res.status(404).json({ message: "תלמיד לא נמצא" });
-        }
-
-        let finalProofUrl = externalLessonsProofUrl !== undefined
-            ? externalLessonsProofUrl
-            : (student.studentFields?.externalLessonsProofUrl || null);
-
-        // =========================================================================
-        // 📌 לוגיקת העלאה לקובץ פיזי (אם קיים):
-        // if (req.file) {
-        //   finalProofUrl = uploadedFileUrl;
-        // }
-        // =========================================================================
-
-        // ביוצר אובייקט עדכני המשלב את השדות הקיימים ב-studentFields
-        const currentFields = student.studentFields || {};
-        const updatedStudentFields = {
-            ...currentFields,
-            externalLessonsCount: Number(externalLessonsCount),
-            externalLessonsProofUrl: finalProofUrl,
-            isExternalLessonsVerified: isVerified !== undefined ? Boolean(isVerified) : true
-        };
-
-        student.studentFields = updatedStudentFields;
-        student.changed('studentFields', true);
-
-        await student.save();
-
-        return res.json({
-            message: "עודכן בהצלחה",
-            studentFields: updatedStudentFields,
-            proofUrl: finalProofUrl
+        const updated = await User.sequelize.transaction(async transaction => {
+            const student = await User.findOne({
+                where: { id: studentId, role: 'student', myTutor: tutorId },
+                transaction, lock: transaction.LOCK.UPDATE
+            });
+            if (!student) return null;
+            const proofUrl = externalLessonsProofUrl === undefined
+                ? student.studentFields?.externalLessonsProofUrl ?? null : externalLessonsProofUrl;
+            const studentFields = {
+                ...student.studentFields,
+                externalLessonsCount,
+                externalLessonsProofUrl: proofUrl,
+                isExternalLessonsVerified: isVerified ?? true
+            };
+            await student.update({ studentFields }, { transaction });
+            return { studentFields, proofUrl };
         });
-
-    } catch (error) {
-        console.error("Error in updateExternalLessons:", error);
-        return res.status(500).json({ message: "שגיאה בעדכון הנתונים" });
+        if (!updated) return res.sendStatus(404);
+        return res.json({ message: 'עודכן בהצלחה', ...updated });
+    } catch {
+        return res.status(500).json({ message: 'שגיאה בעדכון הנתונים' });
     }
 };
 
-
 export const getTutorStudentHistory = async (req, res) => {
     const tutorId = req.user.tutorId;
+    if (req.user.role !== "tutor" || !tutorId) return res.sendStatus(403);
     const { studentId } = req.params;
 
     try {
@@ -359,224 +317,44 @@ export const getTutorStudentHistory = async (req, res) => {
 };
 
 
-// export const selectTutor = async (req, res) => {
-//     try {
-//         const { tutorId } = req.params;
-//         const studentId = req.user.id;
-
-//         const tutor = await Tutor.findByPk(tutorId);
-//         if (!tutor) return res.status(404).json({ message: 'המורה לא נמצא' });
-
-//         const student = await User.findByPk(studentId);
-//         if (!student) return res.status(404).json({ message: 'התלמיד לא נמצא' });
-
-//         const currentTutorId = student.myTutor;
-
-//         if (currentTutorId) {
-//             const validationResult = await validateStudentCanDisconnectOrSwitchTutor(studentId, currentTutorId);
-//             if (!validationResult.allowed) {
-//                 return res.status(validationResult.status).json({ message: validationResult.message });
-//             }
-
-//             await Notification.destroy({
-//                 where: {
-//                     studentId,
-//                     tutorId: currentTutorId,
-//                     type: NOTIFICATION_TYPES.PENDING_GOALS
-//                 }
-//             });
-//         }
-
-//         student.myTutor = tutorId;
-
-//         student.studentFields = {
-//             ...(student.studentFields || {}),
-//             tutorSelectedAt: new Date()
-//         };
-
-//         student.changed('studentFields', true);
-
-//         await Booking.update(
-//             { status: 'cancelled' },
-//             {
-//                 where: {
-//                     studentId: studentId,
-//                     tutorId: currentTutorId,
-//                     status: ['pending', 'confirmed']
-//                 }
-//             }
-//         );
-
-//         await student.save();
-//         res.status(200).json({ message: 'המורה נבחר בהצלחה', user: student });
-//     } catch (error) {
-//         console.error(error);
-//         res.status(500).json({ message: 'שגיאת שרת בבחירת המורה' });
-//     }
-// };
-
-
-// export const unselectTutor = async (req, res) => {
-//     const studentId = req.user.id;
-
-//     try {
-//         const student = await User.findByPk(studentId);
-//         if (!student) return res.status(404).json({ message: 'התלמיד לא נמצא' });
-
-//         const currentTutorId = student.myTutor;
-
-//         if (currentTutorId) {
-//             const validationResult = await validateStudentCanDisconnectOrSwitchTutor(studentId, currentTutorId);
-//             if (!validationResult.allowed) {
-//                 return res.status(validationResult.status).json({ message: validationResult.message });
-//             }
-
-//             await Notification.destroy({
-//                 where: {
-//                     studentId,
-//                     tutorId: currentTutorId,
-//                     type: NOTIFICATION_TYPES.PENDING_GOALS
-//                 }
-//             });
-//         }
-
-//         student.myTutor = null;
-
-//         await Booking.update(
-//             { status: 'cancelled' },
-//             {
-//                 where: {
-//                     studentId: studentId,
-//                     tutorId: currentTutorId,
-//                     status: ['pending', 'confirmed']
-//                 }
-//             }
-//         );
-
-//         await student.save();
-
-//         res.status(200).json({ message: 'המורה הוסר בהצלחה', user: student });
-//     } catch (error) {
-//         console.error(error);
-//         res.status(500).json({ message: 'שגיאת שרת בהסרת המורה' });
-//     }
-// };
-
-export const selectTutor = async (req, res) => {
+const changeTutor = async (req, res, nextTutorId) => {
+    if (req.user.role !== 'student') return res.sendStatus(403);
     try {
-        const { tutorId } = req.params;
-        const studentId = req.user.id;
-
-        const tutor = await Tutor.findByPk(tutorId);
-        if (!tutor) return res.status(404).json({ message: 'המורה לא נמצא' });
-
-        const student = await User.findByPk(studentId);
-        if (!student) return res.status(404).json({ message: 'התלמיד לא נמצא' });
-
-        const currentTutorId = student.myTutor;
-
-        if (currentTutorId) {
-            const validationResult = await validateStudentCanDisconnectOrSwitchTutor(studentId, currentTutorId);
-            if (!validationResult.allowed) {
-                return res.status(validationResult.status).json({ message: validationResult.message });
+        const result = await User.sequelize.transaction(async transaction => {
+            const student = await User.findByPk(req.user.id, { transaction, lock: transaction.LOCK.UPDATE });
+            if (!student) return { status: 404, message: 'התלמיד לא נמצא' };
+            if (student.myTutor === nextTutorId) return { status: 200, message: 'השיוך כבר מעודכן' };
+            if (nextTutorId && !await Tutor.findByPk(nextTutorId, { transaction })) {
+                return { status: 404, message: 'המורה לא נמצא' };
             }
-
-            await Notification.destroy({
-                where: {
-                    studentId,
-                    tutorId: currentTutorId,
-                    type: NOTIFICATION_TYPES.STUDENT_QUIT_PENDING_GOALS
-                }
-            });
-        }
-
-        if (currentTutorId) {
-            const allBookings = await Booking.findAll({
-                where: {
-                    studentId: studentId,
-                    tutorId: currentTutorId,
-                    status: ['pending', 'confirmed']
-                }
-            });
-
-            const now = new Date();
-            for (const booking of allBookings) {
-                const lessonDateTime = lessonInstant(booking.lessonDate, booking.startTime);
-
-                if (lessonDateTime.getTime() >= now.getTime()) {
-                    booking.status = 'cancelled';
-                    await booking.save();
-                }
+            const tutorId = student.myTutor;
+            if (tutorId) {
+                const validation = await validateStudentCanDisconnectOrSwitchTutor(student.id, tutorId, transaction);
+                if (!validation.allowed) return validation;
+                const bookings = await Booking.findAll({
+                    where: { studentId: student.id, tutorId, status: ['pending', 'confirmed'] },
+                    transaction, lock: transaction.LOCK.UPDATE
+                });
+                await Booking.update({ status: 'cancelled' }, {
+                    where: { id: bookings.map(booking => booking.id), status: ['pending', 'confirmed'] },
+                    transaction
+                });
+                await Notification.update({ status: NOTIFICATION_STATUS.RESOLVED }, {
+                    where: { studentId: student.id, tutorId, type: NOTIFICATION_TYPES.STUDENT_QUIT_PENDING_GOALS },
+                    transaction
+                });
             }
-        }
-
-        student.myTutor = tutorId;
-        student.studentFields = {
-            ...(student.studentFields || {}),
-            tutorSelectedAt: new Date()
-        };
-        student.changed('studentFields', true);
-
-        await student.save();
-        res.status(200).json({ message: 'המורה נבחר בהצלחה', user: student });
-    } catch (error) {
-        console.error('[selectTutor] Server error:', error);
-        res.status(500).json({ message: 'שגיאת שרת בבחירת המורה' });
+            await student.update({
+                myTutor: nextTutorId,
+                studentFields: { ...student.studentFields, tutorSelectedAt: nextTutorId ? new Date() : null }
+            }, { transaction });
+            return { status: 200, message: nextTutorId ? 'המורה נבחר בהצלחה' : 'המורה הוסר בהצלחה' };
+        });
+        return res.status(result.status).json({ message: result.message });
+    } catch {
+        return res.status(500).json({ message: 'שגיאה בעדכון שיוך המורה' });
     }
 };
 
-
-export const unselectTutor = async (req, res) => {
-    const studentId = req.user.id;
-
-    try {
-        const student = await User.findByPk(studentId);
-        if (!student) return res.status(404).json({ message: 'התלמיד לא נמצא' });
-
-        const currentTutorId = student.myTutor;
-
-        if (currentTutorId) {
-            const validationResult = await validateStudentCanDisconnectOrSwitchTutor(studentId, currentTutorId);
-            if (!validationResult.allowed) {
-                return res.status(validationResult.status).json({ message: validationResult.message });
-            }
-
-            await Notification.destroy({
-                where: {
-                    studentId,
-                    tutorId: currentTutorId,
-                    type: NOTIFICATION_TYPES.STUDENT_QUIT_PENDING_GOALS
-                }
-            });
-        }
-
-        if (currentTutorId) {
-
-            const allBookings = await Booking.findAll({
-                where: {
-                    studentId: studentId,
-                    tutorId: currentTutorId,
-                    status: ['pending', 'confirmed']
-                }
-            });
-
-            const now = new Date();
-            for (const booking of allBookings) {
-                const lessonDateTime = lessonInstant(booking.lessonDate, booking.startTime);
-
-                if (lessonDateTime.getTime() >= now.getTime()) {
-                    booking.status = 'cancelled';
-                    await booking.save();
-                }
-            }
-        }
-
-        student.myTutor = null;
-
-        await student.save();
-        res.status(200).json({ message: 'המורה הוסר בהצלחה', user: student });
-    } catch (error) {
-        console.error('[unselectTutor] Server error:', error);
-        res.status(500).json({ message: 'שגיאת שרת בהסרת המורה' });
-    }
-};
+export const selectTutor = (req, res) => changeTutor(req, res, req.params.tutorId);
+export const unselectTutor = (req, res) => changeTutor(req, res, null);

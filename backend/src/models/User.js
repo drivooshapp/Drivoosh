@@ -17,6 +17,8 @@ const User = sequelize.define('User', {
     myTutor: { type: DataTypes.UUID, allowNull: true, references: { model: 'Tutors', key: 'id' } },
     isSetupComplete: { type: DataTypes.BOOLEAN, defaultValue: false },
     resetPasswordToken: { type: DataTypes.STRING, allowNull: true },
+    sessionVersion: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    resetPasswordAttempts: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
     resetPasswordExpires: { type: DataTypes.DATE, allowNull: true },
 
     acceptedTerms: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },

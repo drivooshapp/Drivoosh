@@ -50,6 +50,7 @@ export const getAllTutors = async (req, res) => {
 
 
 export const getAllMyStudents = async (req, res) => {
+    if (req.user.role !== 'tutor' || !req.user.tutorId) return res.sendStatus(403);
     try {
         const userId = req.user?.id;
 
@@ -68,7 +69,7 @@ export const getAllMyStudents = async (req, res) => {
                 myTutor: tutor.id,
                 role: 'student'
             },
-            attributes: { exclude: ['password', 'resetPasswordToken', 'resetPasswordExpires'] },
+            attributes: ['id', 'firstName', 'lastName', 'profileImage', 'phoneNumber', 'city', 'createdAt'],
             include: [
                 {
                     model: Booking,
@@ -163,13 +164,14 @@ export const getTutorById = async (req, res) => {
 
 
 export const getMyProfile = async (req, res) => {
+    if (req.user.role !== 'tutor' || !req.user.tutorId) return res.sendStatus(403);
     try {
         const tutorProfile = await Tutor.findOne({
             where: { userId: req.user.id },
             include: [{
                 model: User,
                 as: 'user',
-                attributes: ['firstName', 'lastName', 'identityNumber', 'email', 'street', 'city', 'phoneNumber', 'profileImage', 'role']
+                attributes: ['firstName', 'lastName', 'identityNumber', 'email', 'street', 'city', 'phoneNumber', 'profileImage', 'role', 'isSetupComplete']
             }]
         });
 
@@ -187,6 +189,7 @@ export const getMyProfile = async (req, res) => {
 
 export const updateTutorProfile = async (req, res) => {
     try {
+        if (req.user.role !== "tutor" || !req.user.tutorId) return res.sendStatus(403);
         const userId = req.user.id;
 
         const {
@@ -194,19 +197,27 @@ export const updateTutorProfile = async (req, res) => {
             carModel, pricePerLesson, lessonDuration, experienceYears, bio, BufferTime, workStartHour, workEndHour // שדות של Tutor
         } = req.body;
 
-        await User.update(
-            { firstName, lastName, identityNumber, phoneNumber, city, street, profileImage },
-            { where: { id: userId } }
-        );
-
-        await Tutor.update(
-            { carModel, pricePerLesson, lessonDuration, experienceYears, bio, BufferTime, workStartHour, workEndHour },
-            { where: { userId: userId } }
-        );
+        const validHour = value => value === undefined || (typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value));
+        if (!validHour(workStartHour) || !validHour(workEndHour) ||
+            (BufferTime !== undefined && (!Number.isInteger(BufferTime) || BufferTime < 0 || BufferTime > 120)) ||
+            (lessonDuration !== undefined && (!Number.isInteger(lessonDuration) || lessonDuration < 1 || lessonDuration > 240)) ||
+            (pricePerLesson !== undefined && (!Number.isInteger(pricePerLesson) || pricePerLesson < 0))) {
+            return res.status(400).json({ message: 'הגדרות השיעור אינן תקינות' });
+        }
+        await User.sequelize.transaction(async transaction => {
+            const user = await User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
+            const tutor = await Tutor.findOne({ where: { userId }, transaction, lock: transaction.LOCK.UPDATE });
+            if (!user || !tutor) throw new Error('Missing tutor profile');
+            user.set(Object.fromEntries(Object.entries({ firstName, lastName, identityNumber, phoneNumber, city, street, profileImage }).filter(([, value]) => value !== undefined)));
+            user.isSetupComplete = Boolean(user.identityNumber?.trim() && user.phoneNumber?.trim());
+            await user.save({ transaction });
+            await tutor.update({ carModel, pricePerLesson, lessonDuration, experienceYears,
+                bio, BufferTime, workStartHour, workEndHour }, { transaction });
+        });
 
         const updatedProfile = await Tutor.findOne({
             where: { userId },
-            include: [{ model: User, as: 'user' }]
+            include: [{ model: User, as: 'user', attributes: ['id', 'firstName', 'lastName', 'identityNumber', 'email', 'phoneNumber', 'city', 'street', 'profileImage', 'isSetupComplete'] }]
         });
 
         res.status(200).json({
@@ -214,16 +225,16 @@ export const updateTutorProfile = async (req, res) => {
             tutor: updatedProfile
         });
 
-        console.log("updatedProfile: ", updatedProfile)
 
     } catch (error) {
-        console.error(error);
+        console.error("Tutor profile update failed");
         res.status(500).json({ message: "שגיאה בעדכון הפרופיל" });
     }
 };
 
 
 export const getTutorDashboardData = async (req, res) => {
+    if (req.user.role !== 'tutor' || !req.user.tutorId) return res.sendStatus(403);
     try {
         const userId = req.user.id;
         const tutor = await Tutor.findOne({ where: { userId } });
@@ -361,6 +372,7 @@ export const getTutorDashboardData = async (req, res) => {
 
 
 export const getTutorWeeklySchedule = async (req, res) => {
+    if (req.user.role !== 'tutor' || !req.user.tutorId) return res.sendStatus(403);
     try {
         const tutorId = req.user.tutorId;
 
@@ -425,6 +437,7 @@ export const getTutorWeeklySchedule = async (req, res) => {
 
 
 export const getAllMyHistory = async (req, res) => {
+    if (req.user.role !== 'tutor' || !req.user.tutorId) return res.sendStatus(403);
     try {
         const tutorId = req.user.tutorId;
 

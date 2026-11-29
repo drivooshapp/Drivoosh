@@ -5,13 +5,14 @@ import User from "../models/User.js";
 export const getTutorNotifications = async (req, res) => {
     try {
         const tutorId = req.user.tutorId;
+        if (req.user.role !== "tutor" || !tutorId) return res.sendStatus(403);
 
         const notifications = await Notification.findAll({
             where: { tutorId },
             include: [{
                 model: User,
                 as: 'student',
-                attributes: ['id', 'firstName', 'lastName', 'email', 'phoneNumber']
+                attributes: ['id', 'firstName', 'lastName']
             }],
             order: [['createdAt', 'DESC']]
         });
