@@ -1,7 +1,8 @@
 import { calendarDate, lessonDay } from '../../utils/lessonTime';
 import LoadingScreen from '@/src/components/LoadingScreen';
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { FlatList, Image, Modal, StatusBar, StyleSheet, Text, TouchableOpacity, View, ScrollView, ActivityIndicator } from 'react-native';
 import apiClient from '../../api/apiClient';
 
@@ -71,9 +72,9 @@ export default function HistoryScreen({ navigation }: any) {
     }
   };
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     fetchHistory();
-  }, []);
+  }, []));
 
   const handleLessonPress = (lesson: Lesson) => {
     setSelectedLesson(lesson);

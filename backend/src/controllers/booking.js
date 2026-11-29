@@ -20,7 +20,8 @@ const availableSlots = (tutor, date, bookings, now) => {
     const duration = Number(tutor.lessonDuration ?? 45);
     const buffer = Number(tutor.BufferTime ?? 15);
     const start = minutes(tutor.workStartHour || '08:00');
-    const end = minutes(tutor.workEndHour || '20:00') || 1440;
+    const configuredEnd = minutes(tutor.workEndHour || '20:00');
+    const end = configuredEnd <= start ? 1440 : configuredEnd;
     if (!Number.isInteger(duration) || duration < 1 || !Number.isInteger(buffer) || buffer < 0) return [];
     const slots = [];
     for (let slot = start; slot + duration <= end; slot += 15) {
