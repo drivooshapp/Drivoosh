@@ -23,7 +23,7 @@ globalThis.fetch = async (input, options) => {
     return realFetch(input, options);
 };
 
-const { User, Tutor, Booking, StudentGoalProgress, StudentFormHeader, Review } = await import('../src/models/index.js');
+const { User, Tutor, Booking, StudentGoalProgress, StudentFormHeader, Review, TutorNote, Notification } = await import('../src/models/index.js');
 const { default: Practice } = await import('../src/models/LessonPractice.js');
 const { default: db } = await import('../src/config/db.js');
 const { autoCancelExpiredBookings } = await import('../src/utils/bookingUtils.js');
@@ -190,7 +190,6 @@ assert.ok([201, 403].includes(concurrentBooking.status));
 assert.equal(await Booking.count({
     where: { studentId: second.id, tutorId: teacher.tutorId, status: ['pending', 'confirmed'] }
 }), 0);
-await expect('DELETE', 'user/deleteAccount', access, { confirm: true }, 409);
 await expect('DELETE', 'user/deleteAccount', disposable.token, {}, 400);
 await expect('DELETE', 'user/deleteAccount', disposable.token, { confirm: true }, 200);
 await expect('GET', 'student/myProfile', disposable.token, undefined, 401);
@@ -239,5 +238,50 @@ assert.equal(jerusalemClock(new Date('2026-01-07T22:00:00Z')).date, '2026-01-08'
 assert.equal(lessonInstant('2026-03-27', '02:30').toISOString(), '2026-03-27T00:30:00.000Z');
 assert.equal(lessonInstant('2026-10-25', '01:30').toISOString(), '2026-10-24T23:30:00.000Z');
 console.log('Review uniqueness, tutor change, account deletion, mocked Brevo, token invalidation and DST passed');
+const learnerLogin = await request('POST', 'user/login', null, { email: learner.email, password: 'Changed1' });
+await expect('DELETE', 'user/deleteAccount', learnerLogin.data.token, { confirm: true }, 200);
+await expect('GET', 'student/myProfile', learnerLogin.data.token, undefined, 401);
+await expect('POST', 'user/login', null, { email: learner.email, password: 'Changed1' }, 404);
+const studentTombstone = await User.findByPk(learner.id);
+assert.ok(studentTombstone.accountDeletedAt && !studentTombstone.studentFields && !studentTombstone.identityNumber);
+assert.equal(await StudentFormHeader.count({ where: { studentId: learner.id } }), 0);
+assert.equal(await Review.count({ where: { studentId: learner.id } }), 0);
+assert.equal((await ended.reload()).status, 'completed');
+assert.equal(ended.notes, null);
+assert.equal(ended.pickupLocation, 'מיקום הוסר');
+assert.equal((await Practice.findByPk(ended.id)).notes, '');
+const retained = await expect('GET', `booking/getGoals/${official.id}`, tutorAccess, undefined, 200);
+assert.ok(retained.goals.some(goal => goal.isChecked));
+assert.ok(retained.goals.every(goal => goal.notes == null));
+await expect('POST', 'user/register', null, {
+    firstName: 'שם חדש', lastName: 'משתמש', email: learner.email, password, role: 'student', acceptedTerms: true
+}, 201);
+
+const learner2 = await account('tutor-erasure-fixture', 'student');
+await expect('PUT', `student/selectTutor/${teacher.tutorId}`, learner2.token, undefined, 200);
+await expect('PUT', `student/updateExternalLessons/${learner2.id}`, tutorAccess, {
+    externalLessonsCount: 4, externalLessonsProofUrl: 'https://example.invalid/private'
+}, 200);
+const futureErasure = await expect('POST', `booking/${learner2.id}/newBooking`, learner2.token, {
+    ...payload, startTime: '12:00', notes: 'private text'
+}, 201);
+await TutorNote.create({ tutorId: teacher.tutorId, content: 'פרטי קשר של מורה' });
+await Tutor.update({ bio: 'פרטי קשר' }, { where: { id: teacher.tutorId } });
+await expect('DELETE', 'user/deleteAccount', tutorAccess, { confirm: true }, 200);
+const learner2Profile = await expect('GET', 'student/myProfile', learner2.token, undefined, 200);
+assert.equal(learner2Profile.chosenTutor, null);
+assert.equal(learner2Profile.studentFields.externalLessonsProofUrl, undefined);
+const preservedBooking = await Booking.findByPk(futureErasure.booking.id);
+assert.equal(preservedBooking.status, 'cancelled');
+assert.equal(preservedBooking.notes, null);
+assert.equal(await TutorNote.count({ where: { tutorId: teacher.tutorId } }), 0);
+assert.equal(await Notification.count({ where: { tutorId: teacher.tutorId } }), 0);
+assert.equal((await Tutor.findByPk(teacher.tutorId)).bio, null);
+await expect('GET', `tutor/getTutor/${teacher.tutorId}`, learner2.token, undefined, 404);
+const listed = await expect('GET', 'tutor/allTutors', learner2.token, undefined, 200);
+assert.ok(listed.every(tutor => tutor.id !== teacher.tutorId));
+await expect('PUT', `student/selectTutor/${teacher.tutorId}`, learner2.token, undefined, 404);
+await expect('POST', 'user/login', null, { email: teacher.email, password }, 404);
+console.log('Student and tutor erasure, shared history, token revocation and email reuse passed');
 await db.close();
 process.exit(0);

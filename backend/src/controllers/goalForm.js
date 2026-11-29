@@ -1,3 +1,4 @@
+import { findActiveTutor } from '../utils/activeTutor.js';
 import LessonPractice from '../models/LessonPractice.js';
 import { lessonInstant } from '../utils/lessonTime.js';
 import StudentFormHeader from '../models/goalForm/StudentFormHeader.js';
@@ -12,15 +13,17 @@ import { Op } from "sequelize";
 
 
 
-const findAccessibleStudent = (user, studentId, { tutorOnly = false, transaction } = {}) => {
+const findAccessibleStudent = async (user, studentId, { tutorOnly = false, transaction } = {}) => {
     if (typeof studentId !== 'string') return null;
-    const where = { id: studentId, role: 'student' };
+    const where = { id: studentId, role: 'student', accountDeletedAt: null };
     if (user.role === 'tutor' && user.tutorId) {
         where.myTutor = user.tutorId;
     } else if (tutorOnly || user.role !== 'student' || user.id !== studentId) {
         return null;
     }
-    return User.findOne({ where, transaction, lock: transaction?.LOCK.UPDATE });
+    const student = await User.findOne({ where, transaction, lock: transaction?.LOCK.UPDATE });
+    if (student && user.role === 'tutor' && !await findActiveTutor(user.tutorId, transaction)) return null;
+    return student;
 };
 
 export const getStudentGoalsForm = async (req, res) => {

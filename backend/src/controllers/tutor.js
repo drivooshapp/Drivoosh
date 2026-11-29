@@ -12,6 +12,7 @@ export const getAllTutors = async (req, res) => {
                 {
                     model: User,
                     as: 'user',
+                    where: { accountDeletedAt: null },
                     attributes: ['firstName', 'lastName', 'profileImage', 'city']
                 },
                 {
@@ -131,6 +132,7 @@ export const getTutorById = async (req, res) => {
                 {
                     model: User,
                     as: 'user',
+                    where: { accountDeletedAt: null },
                     attributes: ['firstName', 'lastName', 'street', 'city', 'phoneNumber', 'profileImage']
                 },
                 {
@@ -207,7 +209,7 @@ export const updateTutorProfile = async (req, res) => {
         await User.sequelize.transaction(async transaction => {
             const user = await User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
             const tutor = await Tutor.findOne({ where: { userId }, transaction, lock: transaction.LOCK.UPDATE });
-            if (!user || !tutor) throw new Error('Missing tutor profile');
+            if (!user || user.accountDeletedAt || !tutor) throw new Error('Missing tutor profile');
             user.set(Object.fromEntries(Object.entries({ firstName, lastName, identityNumber, phoneNumber, city, street, profileImage }).filter(([, value]) => value !== undefined)));
             user.isSetupComplete = Boolean(user.identityNumber?.trim() && user.phoneNumber?.trim());
             await user.save({ transaction });

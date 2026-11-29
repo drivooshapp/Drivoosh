@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import { cacheDirectory, documentDirectory, deleteAsync, readDirectoryAsync } from 'expo-file-system/legacy';
 
 const tokenKey = 'userToken';
 const accountKeys = [tokenKey, 'userName', 'currentUserId', 'isSetupComplete', 'profileImage'];
@@ -29,6 +30,19 @@ export async function clearSession() {
     else await SecureStore.deleteItemAsync(tokenKey);
     await AsyncStorage.multiRemove(accountKeys);
     listeners.forEach(listener => listener());
+    if (Platform.OS !== 'web') {
+        for (const directory of [cacheDirectory, documentDirectory]) {
+            if (!directory) continue;
+            try {
+                const files = await readDirectoryAsync(directory);
+                await Promise.all(files.filter(file =>
+                    /^driving_goals_form_[0-9a-f-]{36}\.pdf$/i.test(file)
+                ).map(file => deleteAsync(directory + file, { idempotent: true })));
+            } catch {
+                // Cache cleanup is best effort. Credential removal has already completed.
+            }
+        }
+    }
 }
 
 export function onSessionCleared(listener: () => void) {

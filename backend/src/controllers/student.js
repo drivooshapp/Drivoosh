@@ -1,3 +1,4 @@
+import { findActiveTutor } from '../utils/activeTutor.js';
 import { lessonInstant, lessonDay } from '../utils/lessonTime.js';
 import { Op } from "sequelize";
 import { User, Tutor, Booking, Notification } from "../models/index.js";
@@ -213,7 +214,7 @@ export const updateStudentProfile = async (req, res) => {
 
         const saved = await User.sequelize.transaction(async transaction => {
             const user = await User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
-            if (!user) return false;
+            if (!user || user.accountDeletedAt) return false;
             user.set(Object.fromEntries(Object.entries({
                 firstName, lastName, identityNumber, phoneNumber: phoneNumber || undefined, city, street, profileImage
             }).filter(([, value]) => value !== undefined)));
@@ -265,16 +266,18 @@ export const updateExternalLessons = async (req, res) => {
     try {
         const updated = await User.sequelize.transaction(async transaction => {
             const student = await User.findOne({
-                where: { id: studentId, role: 'student', myTutor: tutorId },
+                where: { id: studentId, role: 'student', myTutor: tutorId, accountDeletedAt: null },
                 transaction, lock: transaction.LOCK.UPDATE
             });
-            if (!student) return null;
+            if (!student || !await findActiveTutor(tutorId, transaction)) return null;
             const proofUrl = externalLessonsProofUrl === undefined
                 ? student.studentFields?.externalLessonsProofUrl ?? null : externalLessonsProofUrl;
             const studentFields = {
                 ...student.studentFields,
                 externalLessonsCount,
                 externalLessonsProofUrl: proofUrl,
+                externalLessonsProofTutorId: externalLessonsProofUrl === undefined
+                    ? student.studentFields?.externalLessonsProofTutorId ?? null : proofUrl ? tutorId : null,
                 isExternalLessonsVerified: isVerified ?? true
             };
             await student.update({ studentFields }, { transaction });
@@ -322,9 +325,9 @@ const changeTutor = async (req, res, nextTutorId) => {
     try {
         const result = await User.sequelize.transaction(async transaction => {
             const student = await User.findByPk(req.user.id, { transaction, lock: transaction.LOCK.UPDATE });
-            if (!student) return { status: 404, message: 'התלמיד לא נמצא' };
+            if (!student || student.accountDeletedAt) return { status: 404, message: 'התלמיד לא נמצא' };
             if (student.myTutor === nextTutorId) return { status: 200, message: 'השיוך כבר מעודכן' };
-            if (nextTutorId && !await Tutor.findByPk(nextTutorId, { transaction })) {
+            if (nextTutorId && !await findActiveTutor(nextTutorId, transaction)) {
                 return { status: 404, message: 'המורה לא נמצא' };
             }
             const tutorId = student.myTutor;

@@ -21,7 +21,7 @@ if (process.env.RENDER === 'true') app.set('trust proxy', 1);
 
 await sequelize.authenticate();
 // Verify required columns and tables before opening the HTTP listener.
-await sequelize.query('SELECT "sessionVersion", "resetPasswordAttempts" FROM "Users" LIMIT 0');
+await sequelize.query('SELECT "sessionVersion", "resetPasswordAttempts", "accountDeletedAt" FROM "Users" LIMIT 0');
 await sequelize.query('SELECT "bookingId" FROM lesson_practices LIMIT 0');
 await sequelize.query('SELECT count FROM password_reset_limits LIMIT 0');
 app.get('/health', (_req, res) => res.sendStatus(200));

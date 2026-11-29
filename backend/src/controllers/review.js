@@ -1,3 +1,4 @@
+import { findActiveTutor } from '../utils/activeTutor.js';
 import { Review, Tutor, User } from '../models/index.js';
 
 
@@ -13,26 +14,16 @@ export const addReview = async (req, res) => {
             return res.status(400).json({ message: "כל השדות חובה" });
         }
 
-        const tutor = await Tutor.findByPk(tutorId);
-
-        if (!tutor) {
-            return res.status(404).json({ message: "המורה לא נמצא" });
-        }
-
-        if (!await User.findOne({ where: { id: studentId, role: 'student', myTutor: tutorId } })) {
-            return res.sendStatus(403);
-        }
-        const existingReview = await Review.findOne({ where: { studentId, tutorId } });
-        if (existingReview) {
-            return res.status(409).json({ message: "כבר הוספת המלצה למורה זה" });
-        }
-
-        const newReview = await Review.create({
-            studentId,
-            tutorId,
-            content,
-            rating
+        const result = await Review.sequelize.transaction(async transaction => {
+            const student = await User.findByPk(studentId, { transaction, lock: transaction.LOCK.UPDATE });
+            if (!student || student.accountDeletedAt || student.myTutor !== tutorId) return { status: 403 };
+            if (!await findActiveTutor(tutorId, transaction)) return { status: 404 };
+            if (await Review.findOne({ where: { studentId, tutorId }, transaction })) return { status: 409 };
+            const review = await Review.create({ studentId, tutorId, content, rating }, { transaction });
+            return { status: 201, review };
         });
+        if (!result.review) return res.sendStatus(result.status);
+        const newReview = result.review;
 
         const reviewWithData = await Review.findByPk(newReview.id, {
             include: [{
@@ -85,7 +76,7 @@ export const getTutorReviews = async (req, res) => {
         const tutorId = req.params.tutorId ?? req.user.tutorId;
         if (!tutorId) return res.sendStatus(403);
 
-        const tutorExists = await Tutor.findByPk(tutorId);
+        const tutorExists = await findActiveTutor(tutorId);
         if (!tutorExists) {
             return res.status(404).json({ message: "מורה לא נמצא" });
         }

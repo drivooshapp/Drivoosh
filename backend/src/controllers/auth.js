@@ -1,4 +1,5 @@
-import { User, Tutor, Booking, Review, Notification, TutorNote, StudentGoalProgress, StudentFormHeader } from '../models/index.js';
+import { User, Tutor } from '../models/index.js';
+import { eraseAccount } from '../services/accountErasure.js';
 import { sendResetCode } from '../services/resetMail.js';
 import crypto from 'crypto';
 import bcrypt from 'bcrypt';
@@ -14,7 +15,7 @@ export const register = async (req, res) => {
             carModel, pricePerLesson, lessonDuration, experienceYears, bio
         } = req.body;
 
-        if (!['student', 'tutor'].includes(role) || typeof email !== 'string') return res.sendStatus(400);
+        if (!['student', 'tutor'].includes(role) || typeof email !== 'string' || /@deleted\.invalid$/i.test(email.trim())) return res.sendStatus(400);
         if (acceptedTerms !== true) {
             return res.status(400).json({ message: "חובה לאשר את תנאי השימוש ומדיניות הפרטיות כדי להירשם" });
         }
@@ -66,7 +67,7 @@ export const login = async (req, res) => {
 
         const user = await User.findOne({ where: { email } });
 
-        if (!user) {
+        if (!user || user.accountDeletedAt) {
             return res.status(404).json({ message: "משתמש לא נמצא" });
         }
 
@@ -143,11 +144,11 @@ export const forgotPassword = async (req, res) => {
             [`minute:email:${emailKey}`, 1, 60_000],
             [`day:email:${emailKey}`, 5, 86_400_000]
         ]);
-        const account = withinRequestLimits && await User.findOne({ where: { email }, attributes: ['id'] });
+        const account = withinRequestLimits && await User.findOne({ where: { email, accountDeletedAt: null }, attributes: ['id'] });
         if (account && await reserveResetLimits([['day:global', 200, 86_400_000]])) {
             await User.sequelize.transaction(async transaction => {
                 const user = await User.findByPk(account.id, { transaction, lock: transaction.LOCK.UPDATE });
-                if (!user || user.resetPasswordExpires > new Date(Date.now() + 540_000)) return;
+                if (!user || user.accountDeletedAt || user.resetPasswordExpires > new Date(Date.now() + 540_000)) return;
                 const code = String(crypto.randomInt(100000, 1000000));
                 const token = await bcrypt.hash(code, 10);
                 await sendResetCode(user.email, code);
@@ -175,7 +176,7 @@ export const resetPassword = async (req, res) => {
     try {
         const result = await User.sequelize.transaction(async transaction => {
             const user = await User.findOne({ where: { email }, transaction, lock: transaction.LOCK.UPDATE });
-            if (!user?.resetPasswordToken || user.resetPasswordExpires <= new Date() ||
+            if (user?.accountDeletedAt || !user?.resetPasswordToken || user.resetPasswordExpires <= new Date() ||
                 user.resetPasswordAttempts >= 5) return badCode;
             if (!await bcrypt.compare(otp, user.resetPasswordToken)) {
                 await user.increment('resetPasswordAttempts', { transaction });
@@ -197,25 +198,8 @@ export const resetPassword = async (req, res) => {
 export const deleteAccount = async (req, res) => {
     if (req.body?.confirm !== true) return res.status(400).json({ message: 'נדרש אישור מפורש למחיקת החשבון' });
     try {
-        const status = await User.sequelize.transaction(async transaction => {
-            const user = await User.findByPk(req.user.id, { transaction, lock: transaction.LOCK.UPDATE });
-            if (!user) return 404;
-            const tutor = user.role === 'tutor'
-                ? await Tutor.findOne({ where: { userId: user.id }, transaction, lock: transaction.LOCK.UPDATE }) : null;
-            const related = tutor ? { tutorId: tutor.id } : { studentId: user.id };
-            for (const model of [Booking, Review, Notification, StudentFormHeader]) {
-                if (await model.count({ where: related, transaction })) return 409;
-            }
-            if (tutor) {
-                if (await User.count({ where: { myTutor: tutor.id }, transaction }) ||
-                    await TutorNote.count({ where: related, transaction })) return 409;
-            } else if (await StudentGoalProgress.count({ where: related, transaction })) return 409;
-            await user.destroy({ transaction });
-            return 200;
-        });
-        const message = status === 200 ? 'החשבון נמחק בהצלחה' : status === 409
-            ? 'לחשבון יש היסטוריה מקושרת. יש לפנות לתמיכה כדי לשמור על המידע המשותף' : 'החשבון לא נמצא';
-        return res.status(status).json({ message });
+        if (!await eraseAccount(req.user.id)) return res.sendStatus(404);
+        return res.json({ message: 'החשבון נמחק בהצלחה' });
     } catch {
         return res.status(500).json({ message: 'שגיאה במחיקת החשבון' });
     }

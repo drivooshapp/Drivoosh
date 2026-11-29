@@ -11,8 +11,8 @@ export const authenticate = async (req, res, next) => {
         return res.sendStatus(401);
     }
     try {
-        const user = await User.findByPk(decoded.id, { attributes: ['id', 'role', 'sessionVersion'] });
-        if (!user || user.role !== decoded.role || user.sessionVersion !== (decoded.version ?? 0)) {
+        const user = await User.findByPk(decoded.id, { attributes: ['id', 'role', 'sessionVersion', 'accountDeletedAt'] });
+        if (!user || user.accountDeletedAt || user.role !== decoded.role || user.sessionVersion !== (decoded.version ?? 0)) {
             return res.sendStatus(401);
         }
         req.user = decoded;

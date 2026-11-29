@@ -1,3 +1,4 @@
+import { findActiveTutor } from '../utils/activeTutor.js';
 import LessonPractice from '../models/LessonPractice.js';
 import { calendarDate, jerusalemClock, lessonInstant, lessonDay } from '../utils/lessonTime.js';
 import { Booking, Tutor, User, StudentGoalProgress, LessonGoal } from '../models/index.js';
@@ -53,9 +54,9 @@ export const createBooking = async (req, res) => {
     try {
         const result = await Booking.sequelize.transaction(async transaction => {
             const student = await User.findByPk(req.user.id, { transaction, lock: transaction.LOCK.UPDATE });
-            if (student?.myTutor !== tutorId) return { status: 403, message: 'יש לבחור את המורה לפני הזמנה' };
+            if (student?.accountDeletedAt || student?.myTutor !== tutorId) return { status: 403, message: 'יש לבחור את המורה לפני הזמנה' };
             // All booking writers for a tutor serialize on the same tutor row.
-            const tutor = await Tutor.findByPk(tutorId, { transaction, lock: transaction.LOCK.UPDATE });
+            const tutor = await findActiveTutor(tutorId, transaction);
             if (!tutor) return { status: 404, message: 'המורה לא נמצא' };
             const bookings = await bookingsOnDay(tutorId, lessonDate, transaction);
             const previous = bookings.find(booking => booking.studentId === student.id &&
@@ -87,8 +88,8 @@ export const getAvailableSlots = async (req, res) => {
         lessonDay(calendarDate(date)) !== date) return res.json([]);
     try {
         const student = await User.findByPk(req.user.id, { attributes: ['myTutor'] });
-        if (student?.myTutor !== tutorId) return res.sendStatus(403);
-        const tutor = await Tutor.findByPk(tutorId);
+        if (student?.accountDeletedAt || student?.myTutor !== tutorId) return res.sendStatus(403);
+        const tutor = await findActiveTutor(tutorId);
         if (!tutor) return res.sendStatus(404);
         return res.json(availableSlots(tutor, date, await bookingsOnDay(tutorId, date), new Date()));
     } catch {
@@ -264,8 +265,9 @@ export const confirmBooking = async (req, res) => {
             const requested = await Booking.findOne({ where, transaction });
             if (!requested) return { status: 404, message: 'השיעור לא נמצא' };
             const student = await User.findByPk(requested.studentId, { transaction, lock: transaction.LOCK.UPDATE });
+            if (!await findActiveTutor(tutorId, transaction)) return { status: 403 };
             const booking = await Booking.findOne({ where, transaction, lock: transaction.LOCK.UPDATE });
-            if (student?.myTutor !== tutorId) return { status: 403, message: 'התלמיד אינו משויך למורה' };
+            if (student?.accountDeletedAt || student?.myTutor !== tutorId) return { status: 403, message: 'התלמיד אינו משויך למורה' };
             if (booking?.status === 'confirmed') return { status: 200, success: true };
             const now = new Date();
             if (booking?.status !== 'pending' || !(lessonInstant(booking.lessonDate, booking.startTime) > now)) {

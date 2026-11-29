@@ -1,3 +1,4 @@
+import { findActiveTutor } from '../utils/activeTutor.js';
 import { User, TutorNote, Tutor } from '../models/index.js';
 import { Op } from 'sequelize';
 
@@ -68,11 +69,11 @@ export const createNote = async (req, res) => {
             return res.status(422).json({ message: "תוכן ההערה חייב להיות בין 4 ל-400 תווים." });
         }
 
-        const newNote = await TutorNote.create({
-            tutorId: tutor.id,
-            content: content
+        const newNote = await TutorNote.sequelize.transaction(async transaction => {
+            if (!await findActiveTutor(tutor.id, transaction)) return null;
+            return TutorNote.create({ tutorId: tutor.id, content }, { transaction });
         });
-
+        if (!newNote) return res.sendStatus(403);
         res.status(201).json({ message: "ההערה נוספה בהצלחה", note: newNote });
     } catch (error) {
         res.status(500).json({ message: "שגיאת שרת ביצירת הערה", error: error.message });
