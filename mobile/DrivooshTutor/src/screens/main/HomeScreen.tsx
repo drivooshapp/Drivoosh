@@ -406,7 +406,7 @@ export default function HomeScreen({ navigation }: any) {
           })}
         >
           <Ionicons name="checkmark-circle-outline" size={16} color="#00C2E8" />
-          <Text style={styles.alertText}>סיום שיעור ועדכון מטרות</Text>
+          <Text style={styles.alertText}>עדכון מטרות השיעור</Text>
           <Ionicons name="chevron-back" size={14} color="#64748B" />
         </TouchableOpacity>
       )}

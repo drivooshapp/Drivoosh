@@ -373,7 +373,7 @@ export const getBookingById = async (req, res) => {
 export const updateBookingStatus = async (req, res) => {
     try {
         const { bookingId, status } = req.body;
-        if (status === 'completed') return await markBookingCompleted(req, res, bookingId, true);
+        if (status === 'completed') return completeBooking(req, res);
 
         const tutorId = req.user.tutorId;
         if (req.user.role !== 'tutor' || !tutorId) {
@@ -394,8 +394,17 @@ export const getGoalsBooking = async (req, res) => {
     const { bookingId } = req.params;
 
     try {
+        const { id, role, tutorId } = req.user;
+        if (role !== 'student' && (role !== 'tutor' || !tutorId)) {
+            return res.status(403).json({ message: "אין הרשאה לצפות במטרות השיעור" });
+        }
+        const booking = await Booking.findOne({
+            where: { id: bookingId, ...(role === 'student' ? { studentId: id } : { tutorId }) }
+        });
+        if (!booking) return res.status(404).json({ message: "השיעור לא נמצא" });
+
         const goals = await StudentGoalProgress.findAll({
-            where: { lessonId: bookingId },
+            where: { lessonId: bookingId, studentId: booking.studentId },
             include: [{
                 model: LessonGoal,
                 as: 'goalDetails',
@@ -569,42 +578,5 @@ export const confirmBooking = async (req, res) => {
 };
 
 
-const markBookingCompleted = async (req, res, bookingId, includeBooking = false) => {
-    const { role, tutorId } = req.user;
-    if (role !== 'tutor' || !tutorId) {
-        return res.status(403).json({ message: "אין הרשאה לסיים שיעור" });
-    }
-
-    const where = { id: bookingId, tutorId };
-    const booking = await Booking.findOne({ where });
-    if (!booking) return res.status(404).json({ message: "השיעור לא נמצא" });
-
-    if (!(lessonInstant(booking.lessonDate, booking.endTime) <= new Date())) {
-        return res.status(409).json({ message: "אפשר לסיים שיעור רק לאחר שעת הסיום" });
-    }
-    if (booking.status !== 'completed') {
-        const [updated] = await Booking.update({ status: 'completed' }, {
-            where: { ...where, status: 'confirmed' }
-        });
-        if (!updated) {
-            await booking.reload();
-            if (booking.status !== 'completed') {
-                return res.status(409).json({ message: "אפשר לסיים רק שיעור מאושר" });
-            }
-        }
-        booking.status = 'completed';
-    }
-
-    return res.status(200).json({
-        message: "השיעור סומן כבוצע בהצלחה",
-        ...(includeBooking ? { booking } : {})
-    });
-};
-
-export const completeBooking = async (req, res) => {
-    try {
-        return await markBookingCompleted(req, res, req.params.bookingId);
-    } catch (error) {
-        return res.status(500).json({ message: "שגיאה בעדכון סיום שיעור" });
-    }
-};
+export const completeBooking = (_req, res) =>
+    res.status(409).json({ message: "סיום שיעור מתבצע באמצעות סימון מטרה ושמירתה בטופס המטרות" });

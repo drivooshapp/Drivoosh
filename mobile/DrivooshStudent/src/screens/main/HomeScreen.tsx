@@ -112,13 +112,9 @@ export default function HomeScreen({ navigation }: any) {
         const upcoming = future.slice(1);
         setUpcomingLessons(upcoming);
 
-        const completedWithCurrentTutor = bookings.filter(b => {
-          const isMyCurrentTutor = b.tutorId === tutor;
-          const isCompleted = b.status === 'completed' ||
-            lessonInstant(b.lessonDate, b.endTime) <= now;
-
-          return isMyCurrentTutor && isCompleted;
-        }).length;
+        const completedWithCurrentTutor = bookings.filter(
+          booking => booking.tutorId === tutor && booking.status === 'completed'
+        ).length;
 
         setCompletedCount(completedWithCurrentTutor);
 

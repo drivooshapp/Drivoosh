@@ -1,4 +1,4 @@
-import { calendarDate, lessonDay, lessonInstant } from '../../utils/lessonTime';
+import { calendarDate, lessonDay } from '../../utils/lessonTime';
 import LoadingScreen from '@/src/components/LoadingScreen';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
@@ -46,12 +46,7 @@ export default function HistoryScreen({ navigation }: any) {
       setLoading(true);
       const response = await apiClient.get('/booking/myHistory');
       const bookings: Lesson[] = response.data || [];
-      const now = new Date();
-      const past = bookings.filter((b) => {
-        if (!b.lessonDate || !b.endTime) return false;
-        const end = lessonInstant(b.lessonDate, b.endTime);
-        return !isNaN(end.getTime()) && (b.status === 'completed' || end <= now);
-      });
+      const past = bookings.filter(booking => booking.status === 'completed');
       past.sort((a, b) => new Date(b.lessonDate).getTime() - new Date(a.lessonDate).getTime());
       setHistory(past);
     } catch (error) {

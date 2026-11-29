@@ -106,7 +106,7 @@ export default function StudentGoalsFormScreen({ route, navigation }: any) {
                 goalId: selectedGoal.goalId,
                 rating,
                 notes,
-                isChecked
+                isChecked: isChecked === selectedGoal.isChecked ? undefined : isChecked
             });
             setModalVisible(false);
             fetchFormDetails();

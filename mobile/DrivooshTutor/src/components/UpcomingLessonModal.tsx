@@ -203,7 +203,7 @@ export default function UpcomingLessonModal({
                         >
                             <View style={styles.cardHeaderRow}>
                                 <Ionicons name="sparkles-outline" size={16} color="#0F172A" />
-                                <Text style={styles.premiumCardTitle}>{lessonEnded ? 'סיום שיעור ועדכון מטרות' : 'מטרות לימוד והתקדמות'}</Text>
+                                <Text style={styles.premiumCardTitle}>{lessonEnded ? 'עדכון מטרות השיעור' : 'מטרות לימוד והתקדמות'}</Text>
                             </View>
                             <View style={styles.cardContentInner}>
                                 <Text style={styles.premiumCardSub}>לחץ לצפייה בכרטיס התלמיד, ניהול יעדים וסימון מדדים</Text>
