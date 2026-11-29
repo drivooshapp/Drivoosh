@@ -267,7 +267,27 @@ const futureErasure = await expect('POST', `booking/${learner2.id}/newBooking`, 
 }, 201);
 await TutorNote.create({ tutorId: teacher.tutorId, content: 'פרטי קשר של מורה' });
 await Tutor.update({ bio: 'פרטי קשר' }, { where: { id: teacher.tutorId } });
+const switched = await account('historical-proof-fixture', 'student');
+await expect('PUT', `student/selectTutor/${teacher.tutorId}`, switched.token, undefined, 200);
+await expect('PUT', `student/updateExternalLessons/${switched.id}`, tutorAccess, {
+    externalLessonsCount: 2, externalLessonsProofUrl: 'https://example.invalid/historical'
+}, 200);
+await expect('PUT', `student/selectTutor/${otherTeacher.tutorId}`, switched.token, undefined, 200);
+User.addHook('beforeUpdate', 'simulateErasureRollback', user => {
+    if (user.id === teacher.id && user.accountDeletedAt) throw new Error('Rollback fixture');
+});
+try {
+    await expect('DELETE', 'user/deleteAccount', tutorAccess, { confirm: true }, 500);
+    assert.equal((await Booking.findByPk(futureErasure.booking.id)).notes, 'private text');
+    assert.equal((await User.findByPk(learner2.id)).myTutor, teacher.tutorId);
+} finally {
+    User.removeHook('beforeUpdate', 'simulateErasureRollback');
+}
 await expect('DELETE', 'user/deleteAccount', tutorAccess, { confirm: true }, 200);
+const preservedStudent = await User.findByPk(switched.id);
+assert.equal(preservedStudent.myTutor, otherTeacher.tutorId);
+assert.equal(preservedStudent.studentFields.externalLessonsProofUrl, undefined);
+assert.equal(preservedStudent.studentFields.externalLessonsCount, 2);
 const learner2Profile = await expect('GET', 'student/myProfile', learner2.token, undefined, 200);
 assert.equal(learner2Profile.chosenTutor, null);
 assert.equal(learner2Profile.studentFields.externalLessonsProofUrl, undefined);
