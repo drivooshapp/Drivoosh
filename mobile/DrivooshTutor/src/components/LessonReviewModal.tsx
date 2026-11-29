@@ -16,7 +16,8 @@ interface Lesson {
 interface GoalProgress {
   id: string;
   isChecked: boolean;
-  rating: number;
+  rating?: number;
+  kind?: 'practice';
   notes: string;
   goalDetails?: {
     title: string;
@@ -93,7 +94,7 @@ export default function LessonReviewModal({ visible, lesson, onClose }: LessonRe
                     <View style={styles.goalHeaderRow}>
                       <Text style={styles.goalTitleText}>{item.goalDetails?.title || 'מטרה'}</Text>
 
-                      <View style={styles.triangleStarsContainer}>
+                      {item.kind !== 'practice' && (<View style={styles.triangleStarsContainer}>
                         <View style={styles.topStarRow}>
                           <Ionicons
                             name={1 <= (item.rating || 0) ? "star" : "star-outline"}
@@ -114,7 +115,7 @@ export default function LessonReviewModal({ visible, lesson, onClose }: LessonRe
                             style={{ marginRight: 4 }}
                           />
                         </View>
-                      </View>
+                      </View>)}
                     </View>
 
                     {item.notes && item.notes.trim().length > 0 && (

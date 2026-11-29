@@ -1,3 +1,4 @@
+import { clearSession, getSessionToken, onSessionCleared } from './src/api/session';
 import 'react-native-gesture-handler';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
@@ -320,7 +321,7 @@ export default function App() {
     const checkLoginStatus = async () => {
         try {
             const [token, setup, name, image] = await Promise.all([
-                AsyncStorage.getItem('userToken'),
+                getSessionToken(),
                 AsyncStorage.getItem('isSetupComplete'),
                 AsyncStorage.getItem('userName'),
                 AsyncStorage.getItem('profileImage'),
@@ -339,7 +340,7 @@ export default function App() {
 
     const handleLogout = async () => {
         try {
-            await AsyncStorage.multiRemove(['userToken', 'userName', 'isSetupComplete']);
+            await clearSession();
             setUserToken(null);
             setProfileImage(null);
             setIsSetupComplete(false);
@@ -349,7 +350,14 @@ export default function App() {
     };
 
     useEffect(() => {
+        const unsubscribe = onSessionCleared(() => {
+            setUserToken(null);
+            setUserName(null);
+            setProfileImage(null);
+            setIsSetupComplete(false);
+        });
         checkLoginStatus();
+        return unsubscribe;
     }, []);
 
     if (isLoading) return <LoadingScreen />;

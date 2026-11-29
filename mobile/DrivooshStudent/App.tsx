@@ -1,3 +1,4 @@
+import { clearSession, getSessionToken, onSessionCleared } from './src/api/session';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createDrawerNavigator, DrawerContentScrollView, DrawerItem, DrawerItemList } from '@react-navigation/drawer';
@@ -208,7 +209,7 @@ export default function App() {
 
   const checkLoginStatus = async () => {
     try {
-      const token = await AsyncStorage.getItem('userToken');
+      const token = await getSessionToken();
       const profileImage = await AsyncStorage.getItem('profileImage');
 
       if (!token) {
@@ -220,30 +221,12 @@ export default function App() {
 
       setUserToken(token);
 
-      if (profileImage)
-        setUserName(profileImage);
+      if (profileImage) setProfileImage(profileImage);
 
       const response = await apiClient.get('/student/myProfile');
       const user = response.data;
 
-      let studentFieldsObj = user.studentFields;
-      if (typeof studentFieldsObj === 'string') {
-        try {
-          studentFieldsObj = JSON.parse(studentFieldsObj);
-        } catch (e) {
-          studentFieldsObj = {};
-        }
-      }
-
-      const theoryPassed = studentFieldsObj?.hasPassedTheory === true;
-      const setupComplete = user.isSetupComplete === true || (
-        user.firstName &&
-        user.lastName &&
-        user.identityNumber &&
-        user.city &&
-        user.street &&
-        theoryPassed
-      );
+      const setupComplete = user.isSetupComplete === true;
 
       setIsSetupComplete(setupComplete);
       await AsyncStorage.setItem('isSetupComplete', setupComplete ? 'true' : 'false');
@@ -269,18 +252,7 @@ export default function App() {
 
       const status = e.response?.status;
 
-      if (status === 401 || status === 403 || status === 404) {
-        await AsyncStorage.multiRemove([
-          'userToken',
-          'userName',
-          'isSetupComplete',
-          'profileImage'
-        ]);
-
-        setUserToken(null);
-        setUserName(null);
-        setProfileImage(null);
-      }
+      if (status === 401) await clearSession();
 
       setIsSetupComplete(false);
     } finally {
@@ -290,7 +262,7 @@ export default function App() {
 
   const handleLogout = async () => {
     try {
-      await AsyncStorage.multiRemove(['userToken', 'userName', 'isSetupComplete']);
+      await clearSession();
       setUserToken(null);
       setProfileImage(null);
       setIsSetupComplete(false);
@@ -300,8 +272,15 @@ export default function App() {
   };
 
   useEffect(() => {
-    checkLoginStatus();
-  }, []);
+    const unsubscribe = onSessionCleared(() => {
+            setUserToken(null);
+            setUserName(null);
+            setProfileImage(null);
+            setIsSetupComplete(false);
+        });
+        checkLoginStatus();
+        return unsubscribe;
+    }, []);
 
   if (isLoading) return <LoadingScreen />;
 

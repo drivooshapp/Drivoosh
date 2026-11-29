@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, Platform, TextInput } from 'react-native';
 import LoadingScreen from '@/src/components/LoadingScreen';
 import { Ionicons } from '@expo/vector-icons';
 import apiClient from '../../../api/apiClient';
@@ -29,6 +29,13 @@ const STAGE_NAMES: Record<StageType, string> = {
 
 export default function StudentGoalsFormScreen({ route, navigation }: any) {
     const { studentId, studentName, bookingId } = route.params || {};
+    const [practiceLessons, setPracticeLessons] = useState<Array<{
+        id: string; lessonDate: string; startTime: string; status: string; notes: string | null;
+    }>>([]);
+    const [practiceId, setPracticeId] = useState<string | undefined>(bookingId);
+    const [practiceNotes, setPracticeNotes] = useState('');
+    const [practiceChecked, setPracticeChecked] = useState(false);
+    const [savingPractice, setSavingPractice] = useState(false);
     const [activeStage, setActiveStage] = useState<StageType>('A');
     const [progressData, setProgressData] = useState<GoalProgress[]>([]);
     const [headerData, setHeaderData] = useState<any>(null);
@@ -47,6 +54,15 @@ export default function StudentGoalsFormScreen({ route, navigation }: any) {
             const response = await apiClient.get(`/goalForm/goalsForm/${studentId}`);
             setProgressData(response.data.progress || []);
             setHeaderData(response.data.header || null);
+            const lessons = response.data.practiceLessons ?? [];
+            setPracticeLessons(lessons);
+            const selected = lessons.find((lesson: { id: string }) => lesson.id === (practiceId ?? bookingId)) ??
+                (!practiceId && !bookingId ? lessons.find((lesson: { status: string }) => lesson.status === 'confirmed') : undefined);
+            if (selected) {
+                setPracticeId(selected.id);
+                setPracticeNotes(selected.notes ?? '');
+                setPracticeChecked(selected.notes !== null);
+            }
         } catch (error) {
             Alert.alert('שגיאה', 'לא ניתן היה לקרוא את נתוני הטופס');
             console.log(error);
@@ -78,22 +94,23 @@ export default function StudentGoalsFormScreen({ route, navigation }: any) {
         });
     };
 
-    const isEverySingleGoalChecked = progressData.length > 0 && progressData.every(item => item.isChecked);
-
-    const isStudentFullySigned = headerData?.signedStageD_ChapterB === true;
-
     const handleUpdatePress = () => {
-        if (isEverySingleGoalChecked) {
-            if (!isStudentFullySigned) {
-                Alert.alert(
-                    'חתימה חסרה',
-                    'על התלמיד לחתום קודם על אישור פרק ב׳ בשלב ד׳ באפליקציה שלו לפני שתוכל לבצע עדכון סופי לטופס.'
-                );
-                return;
-            }
-            navigation.navigate('FinalFormSealScreen', { studentId, headerData, studentName });
-        } else {
-            Alert.alert('בוצע', 'נתוני ההתקדמות נשמרו בהצלחה במערכת');
+        navigation.navigate('FinalForm', { studentId, headerData, studentName });
+    };
+
+    const savePractice = async () => {
+        if (!practiceId || !practiceChecked || savingPractice) return;
+        setSavingPractice(true);
+        try {
+            await apiClient.post('/goalForm/lessonPractice', {
+                studentId, bookingId: practiceId, notes: practiceNotes, isChecked: true
+            });
+            await fetchFormDetails();
+            Alert.alert('בוצע', 'התרגול נשמר');
+        } catch (error: any) {
+            Alert.alert('שגיאה', error.response?.data?.message || 'שמירת התרגול נכשלה');
+        } finally {
+            setSavingPractice(false);
         }
     };
 
@@ -156,6 +173,35 @@ export default function StudentGoalsFormScreen({ route, navigation }: any) {
 
             <ScrollView contentContainerStyle={styles.scrollContainer} showsVerticalScrollIndicator={false}>
 
+                <View style={styles.practiceCard}>
+                    <Text style={styles.chapterTitle}>תרגול וחיזוק מיומנויות</Text>
+                    {practiceLessons.map(lesson => (
+                        <TouchableOpacity key={lesson.id} onPress={() => {
+                            setPracticeId(lesson.id);
+                            setPracticeNotes(lesson.notes ?? '');
+                            setPracticeChecked(lesson.notes !== null);
+                        }} style={styles.practiceOption}>
+                            <Ionicons name={practiceId === lesson.id ? 'radio-button-on' : 'radio-button-off'} size={18} color="#008d9f" />
+                            <Text>{lesson.lessonDate.slice(0, 10)} · {lesson.startTime.slice(0, 5)}</Text>
+                        </TouchableOpacity>
+                    ))}
+                    {practiceId && practiceLessons.some(lesson => lesson.id === practiceId) ? (
+                        <>
+                            <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: practiceChecked }}
+                                style={styles.practiceOption} onPress={() => setPracticeChecked(value => !value)}>
+                                <Ionicons name={practiceChecked ? 'checkbox-outline' : 'square-outline'} size={20} color="#008d9f" />
+                                <Text>בוצע תרגול וחיזוק מיומנויות בשיעור זה</Text>
+                            </TouchableOpacity>
+                            <TextInput style={styles.practiceInput} placeholder="פירוט ההתקדמות"
+                                accessibilityLabel="פירוט ההתקדמות" multiline maxLength={2000}
+                                value={practiceNotes} onChangeText={setPracticeNotes} />
+                            <TouchableOpacity style={styles.practiceOption} disabled={!practiceChecked || savingPractice} onPress={savePractice}>
+                                <Text style={{ color: practiceChecked && !savingPractice ? '#008d9f' : '#64748b' }}>שמירת תרגול</Text>
+                            </TouchableOpacity>
+                        </>
+                    ) : <Text style={{ textAlign: 'right' }}>אפשר לתעד תרגול לאחר שעת סיום שיעור מאושר.</Text>}
+                </View>
+
                 <View style={styles.stageTitleContainer}>
                     <Text style={styles.stageTitleText}>{STAGE_NAMES[activeStage]}</Text>
                 </View>
@@ -208,11 +254,11 @@ export default function StudentGoalsFormScreen({ route, navigation }: any) {
 
             <View style={styles.footer}>
                 <TouchableOpacity
-                    style={[styles.actionButton, isEverySingleGoalChecked ? styles.finalButton : styles.regularButton]}
+                    style={[styles.actionButton, styles.regularButton]}
                     onPress={handleUpdatePress}
                 >
                     <Text style={styles.actionButtonText}>
-                        {isEverySingleGoalChecked ? "נעילת טופס ועדכון אחרון" : "עדכון הטופס"}
+                        אישור מורה וייצוא
                     </Text>
                 </TouchableOpacity>
             </View>
@@ -233,6 +279,9 @@ export default function StudentGoalsFormScreen({ route, navigation }: any) {
 }
 
 const styles = StyleSheet.create({
+    practiceCard: { borderWidth: 1, borderColor: '#F0F0F0', borderRadius: 16, padding: 14, marginBottom: 14 },
+    practiceOption: { flexDirection: 'row-reverse', alignItems: 'center', gap: 8, paddingVertical: 8 },
+    practiceInput: { borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 10, minHeight: 56, padding: 8, textAlign: 'right' },
     container: { flex: 1, backgroundColor: '#FAFAFA' },
     centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
     header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingTop: Platform.OS === 'ios' ? 55 : 20, paddingBottom: 15, backgroundColor: '#fff', borderBottomWidth: 1, borderColor: '#F0F0F0' },

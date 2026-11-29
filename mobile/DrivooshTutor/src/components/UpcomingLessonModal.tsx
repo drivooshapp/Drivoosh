@@ -140,14 +140,14 @@ export default function UpcomingLessonModal({
                                 </TouchableOpacity>
                             )}
 
-                            <TouchableOpacity
+                            {selectedBooking.status !== 'completed' && selectedBooking.status !== 'cancelled' && <TouchableOpacity
                                 style={[styles.actionCancelLessonButton, !showApproveButton && styles.fullWidthCancelButton]}
                                 onPress={handleCancelPress}
                                 activeOpacity={0.8}
                             >
                                 <Ionicons name="close-circle-outline" size={16} color="#DC2626" style={{ marginLeft: 6 }} />
                                 <Text style={styles.actionCancelButtonText}>בטל שיעור</Text>
-                            </TouchableOpacity>
+                            </TouchableOpacity>}
                         </View>
 
                         {bookingConfirmed && (

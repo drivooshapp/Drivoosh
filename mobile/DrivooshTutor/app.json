@@ -8,7 +8,8 @@
     "userInterfaceStyle": "light",
     "primaryColor": "#00C2E8",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.drivoosh.tutor"
     },
     "android": {
       "adaptiveIcon": {
@@ -17,7 +18,8 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.drivoosh.tutor"
     },
     "web": {
       "favicon": "./assets/images/favicon.png"

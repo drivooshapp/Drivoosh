@@ -1,25 +1,9 @@
-import { Href, Link } from 'expo-router';
-import { openBrowserAsync, WebBrowserPresentationStyle } from 'expo-web-browser';
-import { type ComponentProps } from 'react';
+import { openBrowserAsync } from 'expo-web-browser';
+import { Platform, Text, type TextProps } from 'react-native';
 
-type Props = Omit<ComponentProps<typeof Link>, 'href'> & { href: Href & string };
-
-export function ExternalLink({ href, ...rest }: Props) {
-  return (
-    <Link
-      target="_blank"
-      {...rest}
-      href={href}
-      onPress={async (event) => {
-        if (process.env.EXPO_OS !== 'web') {
-          // Prevent the default behavior of linking to the default browser on native.
-          event.preventDefault();
-          // Open the link in an in-app browser.
-          await openBrowserAsync(href, {
-            presentationStyle: WebBrowserPresentationStyle.AUTOMATIC,
-          });
-        }
-      }}
-    />
-  );
+export function ExternalLink({ href, ...rest }: TextProps & { href: string }) {
+  if (Platform.OS === 'web') {
+    return <a href={href} target="_blank" rel="noopener noreferrer">{rest.children}</a>;
+  }
+  return <Text {...rest} accessibilityRole="link" onPress={() => void openBrowserAsync(href)} />;
 }

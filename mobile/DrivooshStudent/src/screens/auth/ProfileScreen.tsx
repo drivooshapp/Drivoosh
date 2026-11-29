@@ -1,3 +1,4 @@
+import { clearSession } from '../../api/session';
 import LoadingScreen from '@/src/components/LoadingScreen';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -67,7 +68,7 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
     const handleDeleteAccount = () => {
         Alert.alert(
             "מחיקת חשבון",
-            "האם אתה בטוח שברצונך למחוק את החשבון? פעולה זו היא בלתי הפיכה וכל הנתונים יימחקו.",
+            "האם למחוק את החשבון? הפעולה בלתי הפיכה. אם יש היסטוריה מקושרת, תוצג הנחיה לפנות לתמיכה.",
             [
                 { text: "ביטול", style: "cancel" },
                 {
@@ -76,14 +77,13 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                     onPress: async () => {
                         try {
                             setLoading(true);
-                            await apiClient.delete('/user/deleteAccount');
-                            await AsyncStorage.multiRemove(['userToken', 'userName', 'isSetupComplete', 'profileImage']);
+                            await apiClient.delete('/user/deleteAccount', { data: { confirm: true } });
+                            await clearSession();
                             Alert.alert("החשבון נמחק", "חשבונך הוסר בהצלחה.");
 
                             if (onLogout) onLogout();
-                        } catch (error) {
-                            console.log(error)
-                            Alert.alert("שגיאה", "לא ניתן היה למחוק את החשבון כרגע.");
+                        } catch (error: any) {
+                            Alert.alert("שגיאה", error.response?.data?.message || "לא ניתן היה למחוק את החשבון כרגע.");
                         } finally {
                             setLoading(false);
                         }

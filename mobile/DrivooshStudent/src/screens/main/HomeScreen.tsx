@@ -4,7 +4,7 @@ import ProgressCircle from '@/src/components/ProgressCircle';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import React, { useCallback, useState } from 'react';
-import { Alert, Image, Linking, Modal, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, AppState, Image, Linking, Modal, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import apiClient from '../../api/apiClient';
 
@@ -100,8 +100,10 @@ export default function HomeScreen({ navigation }: any) {
       if (tutor) {
         const future = bookings
           .filter(b =>
-            getLessonDateTime(b) > now &&
-            (b.status === 'confirmed' || b.status === 'pending')
+            b.tutorId === tutor && (
+              (b.status === 'confirmed' && lessonInstant(b.lessonDate, b.endTime) > now) ||
+              (b.status === 'pending' && getLessonDateTime(b) > now)
+            )
           )
           .sort((a, b) =>
             getLessonDateTime(a).getTime() - getLessonDateTime(b).getTime()
@@ -136,8 +138,24 @@ export default function HomeScreen({ navigation }: any) {
   useFocusEffect(
     useCallback(() => {
       fetchData();
+      const subscription = AppState.addEventListener('change', state => {
+        if (state === 'active') fetchData();
+      });
+      return () => subscription.remove();
     }, [])
   );
+
+  useFocusEffect(useCallback(() => {
+    if (!nextLesson) return;
+    const now = Date.now();
+    const boundary = [
+      getLessonDateTime(nextLesson).getTime(),
+      lessonInstant(nextLesson.lessonDate, nextLesson.endTime).getTime(),
+    ].find(time => time > now);
+    if (!boundary) return;
+    const timer = setTimeout(fetchData, Math.max(1, boundary - Date.now()));
+    return () => clearTimeout(timer);
+  }, [nextLesson]));
 
   const STATUS_TRANSLATIONS: Record<string, string> = {
     pending: 'ממתין לאישור',
