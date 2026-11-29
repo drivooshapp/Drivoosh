@@ -165,10 +165,10 @@ export default function HomeScreen({ navigation }: any) {
   };
 
   useFocusEffect(
-  useCallback(() => {
-    fetchDashboard();
-  }, [])
-);
+    useCallback(() => {
+      fetchDashboard();
+    }, [])
+  );
 
   useEffect(() => {
     if (tutor) {
@@ -356,7 +356,7 @@ export default function HomeScreen({ navigation }: any) {
           </View>
 
           <View style={styles.lessonInfo}>
-            <Text style={styles.lessonTitle}>{tutor.nextLesson.studentName || 'שיעור נהיגה'}</Text>
+            <Text style={styles.lessonTitle}>{tutor.nextLesson.studentName || ''}</Text>
             <Text style={styles.lessonSub} numberOfLines={1}>{tutor.nextLesson.pickupLocation}</Text>
           </View>
 

@@ -3,7 +3,7 @@
   "main": "expo/AppEntry.js",
   "version": "1.0.0",
   "scripts": {
-    "start": "set EXPO_ROUTER_DISABLE_RN_NAVIGATION_CHECK=1 && expo start -c",
+    "start": "cross-env EXPO_ROUTER_DISABLE_RN_NAVIGATION_CHECK=true expo start -c",
     "tunnel": "cross-env EXPO_ROUTER_DISABLE_RN_NAVIGATION_CHECK=1 expo start --tunnel --clear",
     "reset-project": "node ./scripts/reset-project.js",
     "android": "set EXPO_ROUTER_DISABLE_RN_NAVIGATION_CHECK=1 && expo start --android",

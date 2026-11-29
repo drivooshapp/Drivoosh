@@ -33,6 +33,7 @@ export default function MessagesScreen({ navigation }: any) {
     setError('');
     if (!newNoteText.trim()) return;
     setActionLoading(true);
+    
     try {
       const res = await apiClient.post('/tutorNote/addNote', { content: newNoteText });
       setNewNoteText('');

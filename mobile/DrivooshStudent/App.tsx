@@ -258,8 +258,30 @@ export default function App() {
         await AsyncStorage.setItem('profileImage', user.profileImage);
       }
 
-    } catch (e) {
+      // } catch (e) {
+      //   console.error("Error checking login status:", e);
+      //   setIsSetupComplete(false);
+      // } finally {
+      //   setIsLoading(false);
+      // }
+    } catch (e: any) {
       console.error("Error checking login status:", e);
+
+      const status = e.response?.status;
+
+      if (status === 401 || status === 403 || status === 404) {
+        await AsyncStorage.multiRemove([
+          'userToken',
+          'userName',
+          'isSetupComplete',
+          'profileImage'
+        ]);
+
+        setUserToken(null);
+        setUserName(null);
+        setProfileImage(null);
+      }
+
       setIsSetupComplete(false);
     } finally {
       setIsLoading(false);

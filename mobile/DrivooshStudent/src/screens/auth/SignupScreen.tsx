@@ -57,16 +57,29 @@ export default function SignupScreen() {
                 lastName: lastName.trim(),
                 email: email.trim().toLowerCase(),
                 password,
-                role: 'student'
+                role: 'student',
+                acceptedTerms: isChecked,
             });
 
             Alert.alert('הצלחה', 'נרשמת בהצלחה, כעת התחבר');
             navigation.navigate('Login');
 
         } catch (error: any) {
-            console.log("=========================Error details:", error.response?.data.developerMessage || error.message);
+            console.log(
+                'Error status:',
+                error.response?.status
+            );
 
-            const serverMessage = error.response.data.developerMessage || 'הרישום נכשל. ודא שהפרטים תקינים.';
+            console.log(
+                'Error details:',
+                error.response?.data || error.message
+            );
+
+            const serverMessage =
+                error.response?.data?.message ||
+                error.response?.data?.developerMessage ||
+                'הרישום נכשל. ודא שהפרטים תקינים.';
+
             Alert.alert('שגיאה', serverMessage);
         } finally {
             setLoading(false);
