@@ -12,7 +12,7 @@ interface TutorData {
   firstName: string;
   lastName?: string;
   stats: { todayLessons: number; completedToday: number; totalPending: number; };
-  nextLesson: { pickupLocation: string; startTime: string; endTime: string; date?: string; studentName?: string } | null;
+  nextLesson: { pickupLocation: string; startTime: string; endTime: string; lessonDate?: string; studentName?: string } | null;
   urgentAlerts: { hasPendingGoals: boolean; pendingGoalsStudentId: string | null; totalPendingRequests: number; };
 }
 
@@ -119,7 +119,7 @@ export default function HomeScreen({ navigation }: any) {
   };
 
   const formatLessonDate = (dateString?: string) => {
-    if (!dateString) return 'היום';
+    if (!dateString) return 'תאריך לא זמין';
     const lessonDate = new Date(dateString);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -350,7 +350,7 @@ export default function HomeScreen({ navigation }: any) {
       {tutor?.nextLesson ? (
         <TouchableOpacity style={styles.lessonCard} activeOpacity={0.7} onPress={() => navigation?.navigate('UpcomingLessons')}>
           <View style={styles.lessonTimeBadge}>
-            <Text style={styles.dateTagText}>{formatLessonDate(tutor.nextLesson.date)}</Text>
+            <Text style={styles.dateTagText}>{formatLessonDate(tutor.nextLesson.lessonDate)}</Text>
             <Text style={styles.timeText}>{formatTime(tutor.nextLesson.startTime)}</Text>
             <Text style={styles.timeSubText}>{formatTime(tutor.nextLesson.endTime)}</Text>
           </View>

@@ -205,8 +205,26 @@ function DrawerNavigator({ onLogout, userData: initialUserData }: any) {
                 options={{
                     title: 'התלמידים שלי',
                     drawerLabel: 'התלמידים שלי',
-                    drawerIcon: ({ color }) => <Ionicons name="people-outline" size={22} color={color} />,
+                    popToTopOnBlur: true,
+                    drawerIcon: ({ color }) => (
+                        <Ionicons
+                            name="people-outline"
+                            size={22}
+                            color={color}
+                        />
+                    ),
                 }}
+                listeners={({ navigation }) => ({
+                    drawerItemPress: (e) => {
+                        e.preventDefault();
+
+                        navigation.navigate('StudentsStack', {
+                            screen: 'AllStudents',
+                        });
+
+                        navigation.closeDrawer();
+                    },
+                })}
             />
             <Drawer.Screen
                 name="UpcomingLessons"
