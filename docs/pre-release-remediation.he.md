@@ -1,6 +1,6 @@
 # Drivoosh — דוח תיקונים ומוכנות להפצה
 
-ענף העבודה הוא `pre-release-remediation` מול `main`. דו״ח זה מתאר את השינויים בענף ואת שערי ההפצה שנותרו. אין לפרוס או למזג כחלק מבדיקת ה־PR.
+ענף העבודה הוא `pre-release-remediation` מול `main`. [Pull Request #2](https://github.com/drivooshapp/Drivoosh/pull/2). דו״ח זה מתאר את השינויים בענף ואת שערי ההפצה שנותרו. אין לפרוס או למזג כחלק מבדיקת ה־PR.
 
 ## מצב ממצאי הביקורת
 
