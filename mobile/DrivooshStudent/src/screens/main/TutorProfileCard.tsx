@@ -244,28 +244,6 @@ export default function TutorDetails({ route, navigation }: any) {
         }
     };
 
-    const handleOpenMap = async () => {
-        try {
-            const address = `${tutor.user?.street}, ${tutor.user?.city}`;
-            const url =
-                Platform.select({
-                    ios: `maps:0,0?q=${address}`,
-                    android: `geo:0,0?q=${address}`,
-                }) || `https://www.google.com/maps/search/?api=1&query=${address}`;
-
-            const supported = await Linking.canOpenURL(url);
-
-            if (!supported) {
-                Alert.alert('שגיאה', 'לא ניתן לפתוח מפה במכשיר זה');
-                return;
-            }
-
-            await Linking.openURL(url);
-        } catch {
-            Alert.alert('שגיאה', 'אירעה תקלה בפתיחת המפה');
-        }
-    };
-
     if (loading) return <LoadingScreen />;
 
     if (!tutor) return <View style={styles.center}><Text>המורה לא נמצא</Text></View>;
@@ -354,10 +332,12 @@ export default function TutorDetails({ route, navigation }: any) {
 
                     {isStudentOfTutor ? (<View style={styles.card}>
 
-                        <TouchableOpacity style={styles.row} onPress={handleOpenMap}>
-                            <Text style={styles.text}>{tutor.user?.street}, {tutor.user?.city}</Text>
+                        <View style={styles.row}>
+                            <Text style={styles.text}>
+                                {tutor.user?.city || 'עיר לא צוינה'}
+                            </Text>
                             <Icon name="location-outline" />
-                        </TouchableOpacity>
+                        </View>
 
                         <TouchableOpacity style={styles.row} onPress={handleCall}>
                             <Text style={styles.text}>{tutor.user?.phoneNumber}</Text>

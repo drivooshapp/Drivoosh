@@ -2,6 +2,7 @@ import StudentFormHeader from '../models/goalForm/StudentFormHeader.js';
 import StudentGoalProgress from '../models/goalForm/StudentGoalProgress.js';
 import LessonGoal from '../models/goalForm/LessonGoal.js';
 import Booking from '../models/Booking.js';
+import User from '../models/User.js';
 import Notification, { NOTIFICATION_STATUS, NOTIFICATION_TYPES } from '../models/Notification.js';
 import { officialMinistryGoals } from '../models/goalForm/officialGoals.js';
 import { PDFDocument } from 'pdf-lib';
@@ -45,9 +46,23 @@ export const getStudentGoalsForm = async (req, res) => {
             });
         }
 
-        let header = await StudentFormHeader.findOne({ where: { studentId } });
+        const student = await User.findByPk(studentId);
+
+        if (!student || student.role !== 'student') {
+            return res.status(404).json({
+                message: 'התלמיד לא נמצא'
+            });
+        }
+
+        let header = await StudentFormHeader.findOne({
+            where: { studentId }
+        });
+
         if (!header) {
-            header = await StudentFormHeader.create({ studentId });
+            header = await StudentFormHeader.create({
+                studentId,
+                tutorId: student.myTutor || null
+            });
         }
 
         const formattedProgress = progress.map(item => {

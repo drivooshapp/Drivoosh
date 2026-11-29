@@ -1,16 +1,16 @@
 import { DataTypes, Model } from 'sequelize';
 import sequelize from '../../config/db.js'
 
-export class StudentFormHeader extends Model {}
+export class StudentFormHeader extends Model { }
 
 StudentFormHeader.init({
   id: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true },
   studentId: { type: DataTypes.UUID, allowNull: false, unique: true },
-  tutorId: { type: DataTypes.UUID, allowNull: false },
+  tutorId: { type: DataTypes.UUID, allowNull: true },
   schoolNameAndNum: { type: DataTypes.STRING, allowNull: true },
   teacherVehicleNum: { type: DataTypes.STRING, allowNull: true },
   licenseGrade: { type: DataTypes.STRING, defaultValue: 'B' },
-  
+
   medicalDeclarationDate: { type: DataTypes.DATEONLY, allowNull: true },
   eyeTestDate: { type: DataTypes.DATEONLY, allowNull: true },
   theoryTestDate: { type: DataTypes.DATEONLY, allowNull: true },

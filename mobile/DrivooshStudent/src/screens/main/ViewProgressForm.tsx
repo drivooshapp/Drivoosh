@@ -28,7 +28,13 @@ export default function ViewProgressForm({ route }: any) {
     apiClient.get(`/goalForm/goalsForm/${studentId}`).then(res => {
       setData(res.data.progress || []);
       setLoading(false);
-    }).catch(() => setLoading(false));
+    }).catch((error) => {
+      console.error(
+        'Error loading progress form:',
+        error.response?.data || error.message
+      );
+      setLoading(false);
+    });
   }, [studentId]);
 
   const totalGoalsCount = data.length;
