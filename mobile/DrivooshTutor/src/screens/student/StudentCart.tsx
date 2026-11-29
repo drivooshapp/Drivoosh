@@ -72,35 +72,9 @@ export default function StudentProfile({ route, navigation }: StudentProfileProp
     externalLessonsCount: number;
     isVerified: boolean;
     proofUrl?: string | null;
-    selectedFile?: any | null;
   }) => {
     try {
-      let response;
-
-      // if (data.selectedFile) {
-      //   const formData = new FormData();
-
-      //   formData.append("externalLessonsCount", String(data.externalLessonsCount));
-      //   formData.append("isVerified", String(data.isVerified));
-      //   formData.append("proofDocument", {
-      //     uri: data.selectedFile.uri,
-      //     name: data.selectedFile.name || "proof_document.pdf",
-      //     type: data.selectedFile.mimeType || "application/pdf",
-      //   } as any);
-
-      //   response = await apiClient.put(
-      //     `student/updateExternalLessons/${studentId}`,
-      //     formData,
-      //     {
-      //       headers: {
-      //         "Content-Type": "multipart/form-data",
-      //       },
-      //     }
-      //   );
-      // }
-
-      // else {
-      response = await apiClient.put(
+      const response = await apiClient.put(
         `student/updateExternalLessons/${studentId}`,
         {
           externalLessonsCount: data.externalLessonsCount,
@@ -108,10 +82,9 @@ export default function StudentProfile({ route, navigation }: StudentProfileProp
           externalLessonsProofUrl: data.proofUrl,
         }
       );
-      // }
 
       const updatedFields = response.data?.studentFields || {};
-      const updatedProofUrl = response.data?.proofUrl || data.proofUrl;
+      const updatedProofUrl = response.data?.proofUrl ?? null;
 
       setData((prev: any) => ({
         ...prev,
@@ -126,12 +99,12 @@ export default function StudentProfile({ route, navigation }: StudentProfileProp
         },
         statistics: {
           ...prev.statistics,
-          previousLessonsCount: data.externalLessonsCount,
+          previousLessonsCount: (prev.statistics?.previousLessonsCount || 0) - (prev.statistics?.externalLessonsCount || 0) + updatedFields.externalLessonsCount,
           externalLessonsCount: data.externalLessonsCount,
           isExternalLessonsVerified: data.isVerified,
           externalLessonsProofUrl: updatedProofUrl,
           totalOverallCompletedLessons:
-            (prev.statistics?.completedWithCurrentTutor || 0) + data.externalLessonsCount,
+            (prev.statistics?.totalOverallCompletedLessons || 0) - (prev.statistics?.externalLessonsCount || 0) + updatedFields.externalLessonsCount,
         },
       }));
 

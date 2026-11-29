@@ -1,7 +1,7 @@
 import { calendarDate, jerusalemClock, lessonDay, lessonInstant } from '../../utils/lessonTime';
 import { useFocusEffect } from '@react-navigation/native';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity, ScrollView, Platform, Linking, Alert } from 'react-native';
+import { AppState, View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity, ScrollView, Platform, Linking, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Animated } from 'react-native';
 import LoadingScreen from '@/src/components/LoadingScreen';
@@ -90,8 +90,15 @@ export default function UpcomingLessons({ navigation }: any) {
   }, []);
 
   useFocusEffect(useCallback(() => {
-    generateWeekDays();
-    fetchSchedule();
+    const refresh = () => {
+      generateWeekDays();
+      fetchSchedule();
+    };
+    refresh();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') refresh();
+    });
+    return () => subscription.remove();
   }, [fetchSchedule, generateWeekDays]));
 
   useEffect(() => {

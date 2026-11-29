@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, LayoutAnimation, Platform, UIManager, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import apiClient from '@/src/api/apiClient';
@@ -24,18 +25,22 @@ export default function ViewProgressForm({ route }: any) {
 
   const progressAnim = useRef(new Animated.Value(0)).current;
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
+    if (!studentId) {
+      setLoading(false);
+      return;
+    }
+    let active = true;
+    setLoading(true);
     apiClient.get(`/goalForm/goalsForm/${studentId}`).then(res => {
-      setData(res.data.progress || []);
-      setLoading(false);
-    }).catch((error) => {
-      console.error(
-        'Error loading progress form:',
-        error.response?.data || error.message
-      );
-      setLoading(false);
+      if (active) setData(res.data.progress ?? []);
+    }).catch(() => {
+      if (active) setData([]);
+    }).finally(() => {
+      if (active) setLoading(false);
     });
-  }, [studentId]);
+    return () => { active = false; };
+  }, [studentId]));
 
   const totalGoalsCount = data.length;
   const completedTotalCount = data.filter(g => g.isChecked).length;

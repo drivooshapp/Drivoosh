@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Modal, View, Text, TextInput, TouchableOpacity, ActivityIndicator, Linking, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import * as DocumentPicker from "expo-document-picker";
 
 interface EditExternalLessonsModalProps {
     isVisible: boolean;
@@ -13,7 +12,6 @@ interface EditExternalLessonsModalProps {
         externalLessonsCount: number;
         isVerified: boolean;
         proofUrl?: string | null;
-        selectedFile?: DocumentPicker.DocumentPickerAsset | null;
     }) => Promise<void>;
 }
 
@@ -28,39 +26,22 @@ export const EditExternalLessonsModal: React.FC<EditExternalLessonsModalProps> =
     const [countInput, setCountInput] = useState(String(initialCount));
     const [isVerified, setIsVerified] = useState(initialVerified);
     const [urlInput, setUrlInput] = useState(initialProofUrl || "");
-    const [selectedFile, setSelectedFile] = useState<DocumentPicker.DocumentPickerAsset | null>(null);
     const [isSaving, setIsSaving] = useState(false);
 
     useEffect(() => {
         setCountInput(String(initialCount || 0));
         setIsVerified(Boolean(initialVerified));
         setUrlInput(initialProofUrl || "");
-        setSelectedFile(null);
     }, [initialCount, initialVerified, initialProofUrl, isVisible]);
 
-    const handlePickDocument = async () => {
-        try {
-            const result = await DocumentPicker.getDocumentAsync({
-                type: ["application/pdf", "image/*"],
-                copyToCacheDirectory: true,
-            });
-
-            if (!result.canceled && result.assets && result.assets.length > 0) {
-                setSelectedFile(result.assets[0]);
-            }
-        } catch (error) {
-            console.error("Error picking document:", error);
-        }
-    };
-
     const handleSave = async () => {
+        if (isSaving) return;
         setIsSaving(true);
         try {
             await onSave({
                 externalLessonsCount: Number(countInput) || 0,
                 isVerified,
-                proofUrl: urlInput.trim() || null,
-                selectedFile
+                proofUrl: urlInput.trim() || null
             });
             onClose();
         } catch (error) {
@@ -76,7 +57,7 @@ export const EditExternalLessonsModal: React.FC<EditExternalLessonsModalProps> =
                 <View style={styles.modalContent}>
                     <Text style={styles.modalTitle}>עדכון שיעורים קודמים</Text>
                     <Text style={styles.modalSubTitle}>
-                        הזן את מכסת השיעורים שבוצעו אצל מורים קודמים/ בי"ס קודם וצָרֵף אישור מאמת (קובץ או קישור).
+                        הזן את מכסת השיעורים שבוצעו אצל מורים קודמים/ בי"ס קודם וצָרֵף אישור מאמת.
                     </Text>
 
                     <View style={styles.section}>
@@ -104,26 +85,8 @@ export const EditExternalLessonsModal: React.FC<EditExternalLessonsModalProps> =
                     </TouchableOpacity>
 
                     <View style={styles.section}>
-                        <Text style={styles.label}>מסמך אישור / הוכחה (קובץ או קישור):</Text>
+                        <Text style={styles.label}>מסמך אישור / הוכחה:</Text>
 
-                        {selectedFile ? (
-                            <View style={styles.selectedFileBox}>
-                                <TouchableOpacity onPress={() => setSelectedFile(null)}>
-                                    <Ionicons name="close-circle" size={20} color="#ef4444" />
-                                </TouchableOpacity>
-                                <Text style={styles.selectedFileName} numberOfLines={1}>{selectedFile.name}</Text>
-                                <Ionicons name="document-text" size={18} color="#00C2E8" />
-                            </View>
-                        ) : (
-                            <TouchableOpacity style={styles.uploadBtn} onPress={handlePickDocument} activeOpacity={0.7}>
-                                <Ionicons name="cloud-upload-outline" size={18} color="#007890" />
-                                <Text style={styles.uploadBtnText}>
-                                    {urlInput ? "החלף בקובץ מהמכשיר" : "העלה קובץ (PDF / תמונה)"}
-                                </Text>
-                            </TouchableOpacity>
-                        )}
-
-                        <Text style={styles.subLabel}>או הדבק קישור ישיר למסמך (Google Drive / Dropbox):</Text>
                         <TextInput
                             style={styles.input}
                             value={urlInput}
@@ -133,7 +96,7 @@ export const EditExternalLessonsModal: React.FC<EditExternalLessonsModalProps> =
                             keyboardType="url"
                         />
 
-                        {urlInput && !selectedFile ? (
+                        {/^https:\/\//i.test(urlInput) ? (
                             <TouchableOpacity style={styles.proofLink} onPress={() => Linking.openURL(urlInput)}>
                                 <Ionicons name="open-outline" size={14} color="#007890" />
                                 <Text style={styles.proofLinkText}>פתח קישור לצפייה</Text>

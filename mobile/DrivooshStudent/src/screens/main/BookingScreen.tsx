@@ -1,3 +1,4 @@
+import { getSessionToken } from '../../api/session';
 import { calendarDate, jerusalemClock, lessonDay, lessonInstant } from '../../utils/lessonTime';
 import apiClient from '@/src/api/apiClient';
 import LoadingScreen from '@/src/components/LoadingScreen';
@@ -31,7 +32,7 @@ export default function NewBookingScreen({ navigation }: any) {
             const initializeData = async () => {
                 setLoading(true);
                 try {
-                    const savedToken = await AsyncStorage.getItem('userToken');
+                    const savedToken = await getSessionToken();
                     const savedId = await AsyncStorage.getItem('currentUserId');
 
                     if (savedToken && savedId) {

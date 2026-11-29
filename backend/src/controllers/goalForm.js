@@ -1,3 +1,5 @@
+import { findActiveTutor } from '../utils/activeTutor.js';
+import LessonPractice from '../models/LessonPractice.js';
 import { lessonInstant } from '../utils/lessonTime.js';
 import StudentFormHeader from '../models/goalForm/StudentFormHeader.js';
 import StudentGoalProgress from '../models/goalForm/StudentGoalProgress.js';
@@ -6,69 +8,72 @@ import Booking from '../models/Booking.js';
 import User from '../models/User.js';
 import Notification, { NOTIFICATION_STATUS, NOTIFICATION_TYPES } from '../models/Notification.js';
 import { officialMinistryGoals } from '../models/goalForm/officialGoals.js';
-import { PDFDocument } from 'pdf-lib';
-import fs from 'fs';
+import { buildGoalPdf } from '../services/goalPdf.js';
 import { Op } from "sequelize";
 
 
 
-const findAccessibleStudent = (user, studentId, { tutorOnly = false, transaction } = {}) => {
+const findAccessibleStudent = async (user, studentId, { tutorOnly = false, transaction } = {}) => {
     if (typeof studentId !== 'string') return null;
-    const where = { id: studentId, role: 'student' };
+    const where = { id: studentId, role: 'student', accountDeletedAt: null };
     if (user.role === 'tutor' && user.tutorId) {
         where.myTutor = user.tutorId;
     } else if (tutorOnly || user.role !== 'student' || user.id !== studentId) {
         return null;
     }
-    return User.findOne({ where, transaction, lock: transaction?.LOCK.UPDATE });
+    const student = await User.findOne({ where, transaction, lock: transaction?.LOCK.UPDATE });
+    if (student && user.role === 'tutor' && !await findActiveTutor(user.tutorId, transaction)) return null;
+    return student;
 };
 
 export const getStudentGoalsForm = async (req, res) => {
     try {
         const { studentId } = req.params;
-        const student = await findAccessibleStudent(req.user, studentId);
-        if (!student) return res.status(403).json({ message: 'אין הרשאה לצפות בטופס' });
+        const data = await Booking.sequelize.transaction(async transaction => {
+            const student = await findAccessibleStudent(req.user, studentId, { transaction });
+            if (!student) return null;
 
-        let allGoals = await LessonGoal.findAll();
+            let allGoals = await LessonGoal.findAll({ transaction });
+            if (!allGoals.length) {
+                await Booking.sequelize.query('SELECT pg_advisory_xact_lock(74133802)', { transaction });
+                allGoals = await LessonGoal.findAll({ transaction });
+                if (!allGoals.length) allGoals = await LessonGoal.bulkCreate(officialMinistryGoals, { transaction });
+            }
 
-        if (allGoals.length === 0) {
-            await LessonGoal.bulkCreate(officialMinistryGoals);
-
-            allGoals = await LessonGoal.findAll();
-        }
-
-        let progress = await StudentGoalProgress.findAll({
-            where: { studentId },
-            include: [{ model: LessonGoal, as: 'goalDetails' }]
-        });
-
-        if (progress.length === 0) {
-            const progressToCreate = allGoals.map(goal => ({
-                studentId,
-                goalId: goal.id,
-                rating: 0,
-                notes: '',
-                isChecked: false
-            }));
-
-            await StudentGoalProgress.bulkCreate(progressToCreate);
-
-            progress = await StudentGoalProgress.findAll({
-                where: { studentId },
-                include: [{ model: LessonGoal, as: 'goalDetails' }]
+            await StudentGoalProgress.bulkCreate(allGoals.map(goal => ({
+                studentId, goalId: goal.id, rating: 0, notes: '', isChecked: false
+            })), { ignoreDuplicates: true, transaction });
+            const progress = await StudentGoalProgress.findAll({
+                where: { studentId }, include: [{ model: LessonGoal, as: 'goalDetails' }], transaction
             });
-        }
-
-        let header = await StudentFormHeader.findOne({
-            where: { studentId }
-        });
-
-        if (!header) {
-            header = await StudentFormHeader.create({
-                studentId,
-                tutorId: student.myTutor || null
+            const [header] = await StudentFormHeader.findOrCreate({
+                where: { studentId }, defaults: { tutorId: student.myTutor }, transaction
             });
-        }
+            const practiceLessons = [];
+            if (req.user.role === 'tutor') {
+                const lessons = await Booking.findAll({
+                    where: { studentId, tutorId: req.user.tutorId, status: ['confirmed', 'completed'] },
+                    order: [['lessonDate', 'DESC'], ['startTime', 'DESC']], transaction
+                });
+                const now = new Date();
+                const ended = lessons.filter(lesson => lessonInstant(lesson.lessonDate, lesson.endTime) <= now);
+                const practices = await LessonPractice.findAll({
+                    where: { bookingId: ended.map(lesson => lesson.id) }, transaction
+                });
+                const byBooking = new Map(practices.map(practice => [practice.bookingId, practice.notes]));
+                for (const lesson of ended) {
+                    practiceLessons.push({
+                        id: lesson.id, lessonDate: lesson.lessonDate, startTime: lesson.startTime,
+                        status: lesson.status, notes: byBooking.get(lesson.id) ?? null
+                    });
+                }
+            }
+            const visibleHeader = header.get({ plain: true });
+            for (const key of Object.keys(visibleHeader)) if (key.startsWith('signedStage')) delete visibleHeader[key];
+            return { allGoals, progress, header: visibleHeader, practiceLessons };
+        });
+        if (!data) return res.status(403).json({ message: 'אין הרשאה לצפות בטופס' });
+        const { allGoals, progress, header, practiceLessons } = data;
 
         const formattedProgress = progress.map(item => {
             const plainItem = item.get({ plain: true });
@@ -84,6 +89,7 @@ export const getStudentGoalsForm = async (req, res) => {
 
         return res.status(200).json({
             header,
+            practiceLessons,
             progress: formattedProgress,
             stats: {
                 completedGoalsCount,
@@ -99,156 +105,6 @@ export const getStudentGoalsForm = async (req, res) => {
 };
 
 
-// export const updateGoalProgress = async (req, res) => {
-//     const { studentId, goalId, isChecked, rating, notes } = req.body;
-
-//     try {
-//         const progress = await StudentGoalProgress.findOne({ where: { studentId, goalId } });
-//         if (!progress) {
-//             return res.status(404).json({ message: 'סעיף זה לא נמצא' });
-//         }
-
-//         if (!progress.lessonId) {
-//             const totalLessonsCount = await Booking.count({ where: { studentId } });
-
-//             if (totalLessonsCount === 0) {
-//                 return res.status(400).json({
-//                     message: 'צריך לעבור לפחות שיעור אחד קודם עדכון המטרה'
-//                 });
-//             }
-
-//             const now = new Date();
-//             const currentDate = now.toISOString().split("T")[0];
-//             const currentTime = now.toTimeString().substring(0, 5);
-
-//             let targetLesson = await Booking.findOne({
-//                 where: {
-//                     studentId,
-//                     status: 'confirmed',
-//                     [Op.or]: [
-//                         { lessonDate: { [Op.lt]: currentDate } },
-//                         {
-//                             lessonDate: currentDate,
-//                             endTime: { [Op.lt]: currentTime }
-//                         }
-//                     ]
-//                 },
-//                 order: [['lessonDate', 'ASC'], ['startTime', 'ASC']]
-//             });
-
-//             if (!targetLesson) {
-//                 targetLesson = await Booking.findOne({
-//                     where: {
-//                         studentId,
-//                         status: 'completed'
-//                     },
-//                     order: [['lessonDate', 'DESC'], ['startTime', 'DESC']]
-//                 });
-//             }
-
-//             if (!targetLesson) {
-//                 return res.status(400).json({ message: 'לא נמצאו שיעורים עבור תלמיד זה' });
-//             }
-
-//             progress.lessonId = targetLesson.id;
-
-//             if (targetLesson.status === 'confirmed') {
-//                 await targetLesson.update({ status: 'completed' });
-//             }
-//         }
-
-//         if (isChecked !== undefined) progress.isChecked = isChecked;
-//         if (rating !== undefined) progress.rating = rating;
-//         if (notes !== undefined) progress.notes = notes;
-
-//         await progress.save();
-
-//         const allStudentLessons = await Booking.findAll({
-//             where: { studentId },
-//             attributes: ['id', 'status', 'lessonDate']
-//         });
-
-//         // if (allStudentLessons.length > 0) {
-//         //     console.log("hhhhhh")
-//         //     const lessonIds = allStudentLessons.map(lesson => lesson.id);
-
-//         //     const linkedProgressRecords = await StudentGoalProgress.findAll({
-//         //         where: { studentId },
-//         //         attributes: ['lessonId']
-//         //     });
-
-//         //     const linkedLessonIds = new Set(linkedProgressRecords.map(p => p.lessonId).filter(Boolean));
-
-//         //     const hasUnlinkedLessons = lessonIds.some(lessonId => !linkedLessonIds.has(lessonId));
-
-//         //     if (!hasUnlinkedLessons) {
-//         //         await Notification.update(
-//         //             { status: NOTIFICATION_STATUS.RESOLVED },
-//         //             {
-//         //                 where: {
-//         //                     studentId,
-//         //                     type: NOTIFICATION_TYPES.PENDING_LESSON_FORM,
-//         //                     status: NOTIFICATION_STATUS.PENDING
-//         //                 }
-//         //             }
-//         //         );
-//         //     }
-//         // }
-
-//         if (allStudentLessons.length > 0) {
-//             console.log("hhhhhh");
-
-//             // הדפסת הסטטוסים הגולמיים כדי לוודא שהם כבר לא undefined
-//             console.log("[DEBUG] Raw lesson statuses:", allStudentLessons.map(l => ({ id: l.id, status: l.status })));
-
-//             // סינון שיעורים שהסטטוס שלהם הוא completed
-//             const completedLessons = allStudentLessons.filter(l => {
-//                 const statusVal = typeof l.status === 'object' && l.status !== null ? l.status.value : l.status;
-//                 return String(statusVal).toLowerCase() === 'completed';
-//             });
-
-//             const completedLessonIds = completedLessons.map(l => l.id);
-
-//             console.log(`[DEBUG] Total lessons found: ${allStudentLessons.length}`);
-//             console.log(`[DEBUG] Completed lessons count: ${completedLessonIds.length}`);
-
-//             const linkedProgressRecords = await StudentGoalProgress.findAll({
-//                 where: { studentId },
-//                 attributes: ['lessonId']
-//             });
-
-//             const linkedLessonIds = new Set(linkedProgressRecords.map(p => p.lessonId).filter(Boolean));
-//             console.log(`[DEBUG] Linked progress records count: ${linkedLessonIds.size}`);
-
-//             const unlinkedCompletedLessons = completedLessonIds.filter(id => !linkedLessonIds.has(id));
-
-//             // עדכון רק אם יש לפחות שיעור אחד שהושלם ואין שום שיעור שדורש טופס וטרם קושר
-//             if (completedLessonIds.length > 0 && unlinkedCompletedLessons.length === 0) {
-//                 console.log(`[SUCCESS] All ${completedLessonIds.length} completed lessons have progress records. Updating notification to RESOLVED.`);
-
-//                 const [updatedRows] = await Notification.update(
-//                     { status: NOTIFICATION_STATUS.RESOLVED },
-//                     {
-//                         where: {
-//                             studentId,
-//                             type: NOTIFICATION_TYPES.PENDING_LESSON_FORM,
-//                             status: NOTIFICATION_STATUS.PENDING
-//                         }
-//                     }
-//                 );
-//                 console.log(`[DEBUG] Notification update result: ${updatedRows} rows updated.`);
-//             } else {
-//                 console.log(`[WARNING] Cannot resolve notification. Completed: ${completedLessonIds.length}, Unlinked: ${unlinkedCompletedLessons.length}`);
-//             }
-//         }
-
-//         return res.status(200).json({ message: 'עודכן בהצלחה', progress });
-
-//     } catch (error) {
-//         console.error("Error in updateGoalProgress:", error);
-//         return res.status(500).json({ message: 'שגיאה בעדכון ההתקדמות' });
-//     }
-// };
 
 export const updateGoalProgress = async (req, res) => {
     const { studentId, goalId, isChecked, rating, notes, bookingId } = req.body;
@@ -256,6 +112,8 @@ export const updateGoalProgress = async (req, res) => {
     if (typeof studentId !== 'string' || typeof goalId !== 'string') {
         return res.status(400).json({ message: 'חסר מזהה תלמיד או מטרה' });
     }
+    if ((rating !== undefined && (!Number.isInteger(rating) || rating < 1 || rating > 3)) ||
+        (notes !== undefined && (typeof notes !== 'string' || notes.length > 2000))) return res.sendStatus(400);
     if (isChecked !== undefined && typeof isChecked !== 'boolean') {
         return res.status(400).json({ message: 'ערך סימון המטרה אינו תקין' });
     }
@@ -283,24 +141,23 @@ export const updateGoalProgress = async (req, res) => {
 
             const markingGoal = isChecked === true && !progress.isChecked;
             let target;
-            let lessons;
-            let eligible;
             if (markingGoal) {
-                lessons = await Booking.findAll({
+                const lessons = await Booking.findAll({
                     where: { studentId, tutorId, status: { [Op.in]: ['confirmed', 'completed'] } },
                     order: [['lessonDate', 'ASC'], ['startTime', 'ASC']],
                     transaction,
                     lock: transaction.LOCK.UPDATE
                 });
                 const now = new Date();
-                eligible = lessons.filter(lesson => lessonInstant(lesson.lessonDate, lesson.endTime) <= now);
+                const eligible = lessons.filter(lesson => lessonInstant(lesson.lessonDate, lesson.endTime) <= now);
 
                 const targetId = bookingId === undefined ? progress.lessonId : bookingId;
                 if (targetId != null || bookingId !== undefined) {
                     target = eligible.find(lesson => lesson.id === targetId);
                 } else {
                     const assigned = new Set(records.map(record => record.lessonId).filter(Boolean));
-                    target = eligible.find(lesson => !assigned.has(lesson.id)) ?? eligible[eligible.length - 1];
+                    target = eligible.find(lesson => lesson.status === 'confirmed') ??
+                        eligible.find(lesson => !assigned.has(lesson.id)) ?? eligible[eligible.length - 1];
                 }
                 if (!target) {
                     return { status: 409, message: 'אפשר לסמן מטרה רק עבור שיעור מאושר שהסתיים' };
@@ -317,21 +174,7 @@ export const updateGoalProgress = async (req, res) => {
                 await target.update({ status: 'completed' }, { transaction });
             }
 
-            if (target) {
-                const completed = lessons.filter(lesson => lesson.status === 'completed');
-                const linked = new Set(records.map(record => record.lessonId).filter(Boolean));
-                if (completed.length && completed.every(lesson => linked.has(lesson.id)) &&
-                    !eligible.some(lesson => lesson.status === 'confirmed')) {
-                    await Notification.update(
-                        { status: NOTIFICATION_STATUS.RESOLVED },
-                        {
-                            where: { studentId, tutorId, type: NOTIFICATION_TYPES.STUDENT_QUIT_PENDING_GOALS,
-                                status: NOTIFICATION_STATUS.PENDING },
-                            transaction
-                        }
-                    );
-                }
-            }
+            if (target) await resolveGoalsNotification(studentId, tutorId, transaction);
 
             return { status: 200, message: 'עודכן בהצלחה', progress };
         });
@@ -344,22 +187,74 @@ export const updateGoalProgress = async (req, res) => {
 };
 
 
-export const updateFormHeader = async (req, res) => {
-    const { studentId, fields } = req.body;
+async function resolveGoalsNotification(studentId, tutorId, transaction) {
+    const pending = await Booking.findAll({
+        where: { studentId, tutorId, status: 'confirmed' }, transaction
+    });
+    const now = new Date();
+    if (!pending.some(lesson => lessonInstant(lesson.lessonDate, lesson.endTime) <= now)) {
+        await Notification.update({ status: NOTIFICATION_STATUS.RESOLVED }, {
+            where: { studentId, tutorId, type: NOTIFICATION_TYPES.STUDENT_QUIT_PENDING_GOALS,
+                status: NOTIFICATION_STATUS.PENDING }, transaction
+        });
+    }
+}
+
+export const saveLessonPractice = async (req, res) => {
+    const { studentId, bookingId, isChecked, notes } = req.body;
+    if (isChecked !== true || typeof bookingId !== 'string' ||
+        (notes !== undefined && (typeof notes !== 'string' || notes.length > 2000))) {
+        return res.status(400).json({ message: 'יש לסמן שבוצע תרגול ולבחור שיעור' });
+    }
     try {
-        const student = await findAccessibleStudent(req.user, studentId, { tutorOnly: true });
-        if (!student) return res.status(403).json({ message: 'אין הרשאה לעדכן את הטופס' });
-
-        const header = await StudentFormHeader.findOne({ where: { studentId } });
-        if (!header) return res.status(404).json({ message: 'הטופס לא נמצא' });
-
-        await header.update(fields, { fields: Object.keys(fields).filter(field => field !== 'id' && field !== 'studentId') });
-        return res.status(200).json({ message: 'פרטי הכותרת עודכנו בהצלחה', header });
-    } catch (error) {
-        return res.status(500).json({ message: 'שגיאה בעדכון כותרת הטופס' });
+        const result = await Booking.sequelize.transaction(async transaction => {
+            const student = await findAccessibleStudent(req.user, studentId, { tutorOnly: true, transaction });
+            if (!student) return { status: 403 };
+            const tutorId = req.user.tutorId;
+            const booking = await Booking.findOne({
+                where: { id: bookingId, studentId, tutorId }, transaction, lock: transaction.LOCK.UPDATE
+            });
+            if (!booking) return { status: 404 };
+            if (!['confirmed', 'completed'].includes(booking.status) ||
+                !(lessonInstant(booking.lessonDate, booking.endTime) <= new Date())) return { status: 409 };
+            const [practice] = await LessonPractice.findOrCreate({
+                where: { bookingId }, defaults: { notes: notes?.trim() ?? '' }, transaction
+            });
+            if (notes !== undefined && practice.notes !== notes.trim()) await practice.update({ notes: notes.trim() }, { transaction });
+            if (booking.status === 'confirmed') await booking.update({ status: 'completed' }, { transaction });
+            await resolveGoalsNotification(studentId, tutorId, transaction);
+            return { status: 200, practice };
+        });
+        if (!result.practice) return res.status(result.status).json({ message: 'אין אפשרות לשמור תרגול בשיעור זה' });
+        return res.json({ practice: result.practice });
+    } catch {
+        return res.status(500).json({ message: 'שגיאה בשמירת התרגול' });
     }
 };
 
+export const updateFormHeader = async (req, res) => {
+    const { studentId, fields } = req.body;
+    const { totalLessonsCount, totalLessonsOtherTutor, isTutorApproved } = fields ?? {};
+    if (![totalLessonsCount, totalLessonsOtherTutor].every(value => Number.isInteger(value) && value >= 0 && value <= 1000) ||
+        isTutorApproved !== true) return res.sendStatus(400);
+    try {
+        const status = await Booking.sequelize.transaction(async transaction => {
+            const student = await findAccessibleStudent(req.user, studentId, { tutorOnly: true, transaction });
+            if (!student) return 403;
+            const header = await StudentFormHeader.findOne({ where: { studentId }, transaction });
+            if (!header) return 404;
+            await header.update({
+                totalLessonsCount, totalLessonsOtherTutor, isTutorApproved: true, tutorApprovedAt: new Date(),
+                tutorId: req.user.tutorId
+            }, { transaction });
+            return 200;
+        });
+        if (status !== 200) return res.sendStatus(status);
+        return res.json({ message: 'אישור המורה נשמר' });
+    } catch {
+        return res.status(500).json({ message: 'שגיאה בעדכון כותרת הטופס' });
+    }
+};
 
 export const exportFormToPDF = async (req, res) => {
     const { studentId } = req.params;
@@ -375,32 +270,7 @@ export const exportFormToPDF = async (req, res) => {
 
         if (!header) return res.status(404).json({ message: 'הטופס לא נמצא' });
 
-        const templatePath = new URL('../assets/goals_form_template.pdf', import.meta.url);
-        if (!fs.existsSync(templatePath)) {
-            return res.status(500).json({ message: 'קובץ תבנית PDF חסר בשרת' });
-        }
-
-        const templateBuffer = fs.readFileSync(templatePath);
-        const pdfDoc = await PDFDocument.load(templateBuffer);
-
-        const pages = pdfDoc.getPages();
-        const firstPage = pages[0];
-
-        if (header.schoolNameAndNum) {
-            firstPage.drawText(header.schoolNameAndNum, {
-                x: 450,
-                y: 710,
-                size: 11,
-            });
-        }
-
-        progress.forEach((p) => {
-            if (p.isChecked) {
-                // סימון V או X בתיבת הבחירה המתאימה לו ב-PDF[cite: 1]
-            }
-        });
-
-        const pdfBytes = await pdfDoc.save();
+        const pdfBytes = await buildGoalPdf(student, header, progress);
 
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', `attachment; filename=goals_form_${studentId}.pdf`);

@@ -10,7 +10,8 @@ const Review = sequelize.define('Review', {
     content: { type: DataTypes.TEXT, allowNull: true },
     rating: { type: DataTypes.INTEGER, allowNull: false, validate: { min: 1, max: 5 } }
 }, {
-    timestamps: true
+    timestamps: true,
+    indexes: [{ name: "reviews_student_tutor_unique", unique: true, fields: ["studentId", "tutorId"] }]
 });
 
 export default Review;

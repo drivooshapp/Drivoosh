@@ -1,52 +1,59 @@
+import { getSessionToken } from '../../../api/session';
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, TextInput, Alert, ScrollView, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import apiClient from '../../../api/apiClient';
 
 export default function FinalFormSealScreen({ route, navigation }: any) {
     const { studentId, headerData } = route.params;
-    const [lessonsCount, setLessonsCount] = useState(String(headerData?.totalLessonsCount || '28'));
+    const [lessonsCount, setLessonsCount] = useState(String(headerData?.totalLessonsCount ?? ''));
     const [otherTutorLessons, setOtherTutorLessons] = useState(String(headerData?.totalLessonsOtherTutor || '0'));
     const [downloading, setDownloading] = useState(false);
-    const [formExported, setFormExported] = useState(false);
+    const [formExported, setFormExported] = useState(headerData?.isTutorApproved === true);
 
     const handleFinalSubmit = async () => {
+        if (!/^\d+$/.test(lessonsCount) || !/^\d+$/.test(otherTutorLessons)) {
+            Alert.alert('שגיאה', 'יש להזין מספרי שיעורים תקינים');
+            return;
+        }
         try {
-            // עדכון החלק הממוסגר בשרת[cite: 1]
-            await apiClient.post('/student/updateFormHeader', {
+            // עדכון החלק הממוסגר בשרת
+            await apiClient.post('/goalForm/updateFormHeader', {
                 studentId,
                 fields: {
-                    totalLessonsCount: parseInt(lessonsCount) || 28,
-                    totalLessonsOtherTutor: parseInt(otherTutorLessons) || 0,
-                    isTutorApproved: true,
-                    tutorApprovedAt: new Date()
+                    totalLessonsCount: Number(lessonsCount),
+                    totalLessonsOtherTutor: Number(otherTutorLessons),
+                    isTutorApproved: true
                 }
             });
             setFormExported(true);
-            Alert.alert('הצלחה', 'הטופס ננעל בהצלחה! ניתן כעת לייצא ולהוריד אותו למכשיר.');
+            Alert.alert('הצלחה', 'אישור המורה נשמר. ניתן לייצא ולהוריד את הטופס.');
         } catch (error) {
-            Alert.alert('שגיאה', 'נעילת הטופס נכשלה');
+            Alert.alert('שגיאה', 'שמירת אישור המורה נכשלה');
         }
     };
 
     const handleDownloadPDF = async () => {
         try {
             setDownloading(true);
-            const pdfUrl = `${apiClient.defaults.baseURL}/student/exportPDF/${studentId}`;
+            const pdfUrl = `${apiClient.defaults.baseURL}/goalForm/exportPDF/${studentId}`;
             //   const fileUri = `${FileSystem.documentDirectory}driving_goals_form_${studentId}.pdf`;
-            const docDir = (FileSystem as any)['documentDirectory'];
+            const docDir = FileSystem.cacheDirectory;
+            const token = await getSessionToken();
+            if (!docDir || !token) throw new Error('Download unavailable');
             const fileUri = `${docDir}driving_goals_form_${studentId}.pdf`;
 
-            // הורדת הקובץ דינמית לטלפון[cite: 1]
+            // הורדת הקובץ דינמית לטלפון
             const downloadResult = await FileSystem.downloadAsync(pdfUrl, fileUri, {
                 headers: {
-                    'Authorization': apiClient.defaults.headers.common['Authorization'] as string
+                    'Authorization': `Bearer ${token}`
                 }
             });
 
-            if (downloadResult.status === 200) {
+            if (downloadResult.status !== 200) throw new Error('PDF download failed');
+            {
                 Alert.alert('הצלחה', 'הקובץ הורד בהצלחה!');
                 // פתיחת חלונית שיתוף/שמירה של מערכת ההפעלה
                 if (await Sharing.isAvailableAsync()) {
@@ -74,11 +81,11 @@ export default function FinalFormSealScreen({ route, navigation }: any) {
                 <View style={styles.infoBox}>
                     <Ionicons name="shield-checkmark" size={28} color="#00A8B5" />
                     <Text style={styles.infoTitle}>אישור מורה מוסמך</Text>
-                    <Text style={styles.infoSub}>הצהרה על ביצוע מינימום 28 שיעורים לפי דרישות משרד הרישוי[cite: 1]</Text>
+                    <Text style={styles.infoSub}>הזן את מספר השיעורים בפועל לפני שמירת אישור המורה.</Text>
                 </View>
 
                 <View style={styles.formGroup}>
-                    <Text style={styles.label}>סה"כ שיעורי נהיגה שבוצעו אצלך:[cite: 1]</Text>
+                    <Text style={styles.label}>סה"כ שיעורי נהיגה שבוצעו אצלך:</Text>
                     <TextInput
                         style={styles.input}
                         keyboardType="number-pad"
@@ -89,7 +96,7 @@ export default function FinalFormSealScreen({ route, navigation }: any) {
                 </View>
 
                 <View style={styles.formGroup}>
-                    <Text style={styles.label}>שיעורים שבוצעו אצל מורה אחר (אם יש):[cite: 1]</Text>
+                    <Text style={styles.label}>שיעורים שבוצעו אצל מורה אחר (אם יש):</Text>
                     <TextInput
                         style={styles.input}
                         keyboardType="number-pad"
@@ -103,21 +110,19 @@ export default function FinalFormSealScreen({ route, navigation }: any) {
                     <View style={styles.previewContainer}>
                         <Text style={styles.previewTitle}>הטופס מוכן לייצוא!</Text>
                         <Ionicons name="document-text-outline" size={70} color="#00A8B5" style={{ marginVertical: 15 }} />
-                        <Text style={styles.previewSub}>הטופס חתום וממולא כחוק ומוכן לשליחה למשרד הרישוי.[cite: 1]</Text>
+                        <Text style={styles.previewSub}>אישור המורה נשמר. אפשר להמשיך לעדכן את הטופס.</Text>
                     </View>
                 )}
             </ScrollView>
 
             <View style={styles.footer}>
-                {!formExported ? (
-                    <TouchableOpacity style={styles.primaryButton} onPress={handleFinalSubmit}>
-                        <Text style={styles.buttonText}>נעילת טופס ואישור הצהרה[cite: 1]</Text>
-                    </TouchableOpacity>
-                ) : (
-                    <TouchableOpacity style={[styles.primaryButton, { backgroundColor: '#FF8C00' }]} onPress={handleDownloadPDF} disabled={downloading}>
-                        <Text style={styles.buttonText}>{downloading ? "מוריד קובץ..." : "הורדת טופס PDF לייצוא[cite: 1]"}</Text>
-                    </TouchableOpacity>
-                )}
+                <TouchableOpacity style={styles.primaryButton} onPress={handleFinalSubmit}>
+                    <Text style={styles.buttonText}>שמירת אישור המורה</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.primaryButton, { backgroundColor: '#FF8C00', marginTop: 8 }]}
+                    onPress={handleDownloadPDF} disabled={downloading}>
+                    <Text style={styles.buttonText}>{downloading ? 'מוריד קובץ...' : 'הורדת טופס PDF'}</Text>
+                </TouchableOpacity>
             </View>
         </View>
     );

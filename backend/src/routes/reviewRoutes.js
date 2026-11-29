@@ -8,5 +8,6 @@ const router = express.Router();
 router.post('/addReview', authenticate, addReview);
 router.put('/deleteReview/:reviewId', authenticate, deleteReviewContent);
 router.get('/reviews', authenticate, getTutorReviews);
+router.get('/reviews/:tutorId', authenticate, getTutorReviews);
 
 export default router;

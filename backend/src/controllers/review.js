@@ -1,3 +1,4 @@
+import { findActiveTutor } from '../utils/activeTutor.js';
 import { Review, Tutor, User } from '../models/index.js';
 
 
@@ -7,27 +8,22 @@ export const addReview = async (req, res) => {
         const { tutorId, content, rating } = req.body;
         const studentId = req.user.id;
 
-        if (!tutorId || !content || !rating) {
+        if (req.user.role !== 'student') return res.sendStatus(403);
+        if (typeof tutorId !== 'string' || typeof content !== 'string' || !content.trim() ||
+            content.length > 2000 || !Number.isInteger(rating) || rating < 1 || rating > 5) {
             return res.status(400).json({ message: "כל השדות חובה" });
         }
 
-        const tutor = await Tutor.findByPk(tutorId);
-
-        if (!tutor) {
-            return res.status(404).json({ message: "המורה לא נמצא" });
-        }
-
-        const existingReview = await Review.findOne({ where: { studentId, tutorId } });
-        if (existingReview) {
-            return res.status(409).json({ message: "כבר הוספת המלצה למורה זה" });
-        }
-
-        const newReview = await Review.create({
-            studentId,
-            tutorId,
-            content,
-            rating
+        const result = await Review.sequelize.transaction(async transaction => {
+            const student = await User.findByPk(studentId, { transaction, lock: transaction.LOCK.UPDATE });
+            if (!student || student.accountDeletedAt || student.myTutor !== tutorId) return { status: 403 };
+            if (!await findActiveTutor(tutorId, transaction)) return { status: 404 };
+            if (await Review.findOne({ where: { studentId, tutorId }, transaction })) return { status: 409 };
+            const review = await Review.create({ studentId, tutorId, content, rating }, { transaction });
+            return { status: 201, review };
         });
+        if (!result.review) return res.sendStatus(result.status);
+        const newReview = result.review;
 
         const reviewWithData = await Review.findByPk(newReview.id, {
             include: [{
@@ -40,7 +36,7 @@ export const addReview = async (req, res) => {
         res.status(201).json(reviewWithData);
 
     } catch (error) {
-        console.error("Error adding review:", error);
+        if (error.name === "SequelizeUniqueConstraintError") return res.sendStatus(409);
         res.status(500).json({ message: "שגיאה בהוספת ההמלצה" });
     }
 };
@@ -51,7 +47,9 @@ export const deleteReviewContent = async (req, res) => {
         const { reviewId } = req.params;
         const tutorId = req.user.tutorId;
 
-        const review = await Review.findByPk(reviewId, {
+        if (req.user.role !== "tutor" || !tutorId) return res.sendStatus(403);
+        const review = await Review.findOne({
+            where: { id: reviewId, tutorId },
             include: [{
                 model: Tutor,
                 as: 'tutor'
@@ -75,9 +73,10 @@ export const deleteReviewContent = async (req, res) => {
 
 export const getTutorReviews = async (req, res) => {
     try {
-        const tutorId = req.user.tutorId;
+        const tutorId = req.params.tutorId ?? req.user.tutorId;
+        if (!tutorId) return res.sendStatus(403);
 
-        const tutorExists = await Tutor.findByPk(tutorId);
+        const tutorExists = await findActiveTutor(tutorId);
         if (!tutorExists) {
             return res.status(404).json({ message: "מורה לא נמצא" });
         }

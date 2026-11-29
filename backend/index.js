@@ -1,3 +1,4 @@
+import { autoCancelExpiredBookings } from './src/utils/bookingUtils.js';
 import sequelize from "./src/config/db.js";
 import "./src/models/index.js";
 import userRouter from "./src/routes/authRoutes.js"
@@ -15,32 +16,22 @@ import dotenv from "dotenv";
 dotenv.config();
 
 const app = express();
+// Render terminates HTTPS at its edge, which is the direct HTTP peer in production.
+if (process.env.RENDER === 'true') app.set('trust proxy', 1);
 
-// DB connection
-sequelize.sync({ alter: true })
-    // sequelize.sync({ force: true })
-    .then(() => {
-        console.log("All tables synced successfully in PostgreSQL.");
-    })
-    .catch((err) => {
-        console.error("Failed to sync database:", err);
-    });
-
-app.get("/testDB", async (req, res) => {
-    try {
-        await sequelize.authenticate();
-        res.json({ message: "Connection has been established successfully." });
-    } catch (error) {
-        res.status(500).json({ error: "Unable to connect to the database." });
-    }
-});
+await sequelize.authenticate();
+// Verify required columns and tables before opening the HTTP listener.
+await sequelize.query('SELECT "sessionVersion", "resetPasswordAttempts", "accountDeletedAt" FROM "Users" LIMIT 0');
+await sequelize.query('SELECT "bookingId" FROM lesson_practices LIMIT 0');
+await sequelize.query('SELECT count FROM password_reset_limits LIMIT 0');
+app.get('/health', (_req, res) => res.sendStatus(200));
 
 // access permissions
 app.use(cors({
     origin: "*",
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "x-access-token"],
-    credentials: true
+    credentials: false
 }));
 
 app.use(express.json());
@@ -60,4 +51,9 @@ const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, '0.0.0.0', () => {
     console.log(`server is running on port ${PORT}`);
+    void autoCancelExpiredBookings();
+    setInterval(autoCancelExpiredBookings, 30_000).unref();
+    setInterval(() => sequelize.query(
+        "DELETE FROM password_reset_limits WHERE \"windowStart\" < NOW() - INTERVAL '2 days'"
+    ).catch(() => console.error('Could not prune expired reset counters')), 3_600_000).unref();
 });

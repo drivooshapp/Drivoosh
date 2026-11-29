@@ -1,3 +1,4 @@
+import { clearSession } from '../../api/session';
 import LoadingScreen from '@/src/components/LoadingScreen';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePickerModal from 'react-native-modal-datetime-picker';
@@ -92,7 +93,7 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
     const handleDeleteAccount = () => {
         Alert.alert(
             'מחיקת חשבון',
-            'האם אתה בטוח שברצונך למחוק את החשבון? פעולה זו היא בלתי הפיכה וכל הנתונים יימחקו.',
+            'מחיקת החשבון תסיר פרטים אישיים ותבטל שיעורים שלא הושלמו. היסטוריית שיעורים משותפת תישמר ללא הפרטים שהוסרו.',
             [
                 { text: 'ביטול', style: 'cancel' },
                 {
@@ -101,13 +102,12 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                     onPress: async () => {
                         try {
                             setLoading(true);
-                            await apiClient.delete('/user/deleteAccount');
-                            await AsyncStorage.multiRemove(['userToken', 'userName', 'isSetupComplete', 'profileImage']);
+                            await apiClient.delete('/user/deleteAccount', { data: { confirm: true } });
+                            await clearSession();
                             Alert.alert('החשבון נמחק', 'חשבונך הוסר בהצלחה.');
                             if (onLogout) onLogout();
                         } catch (error) {
-                            console.log(error);
-                            Alert.alert('שגיאה', 'לא ניתן למחוק את החשבון כרגע.');
+                            Alert.alert('שגיאה', (error as any).response?.data?.message || 'הפעולה נכשלה');
                         } finally {
                             setLoading(false);
                         }
@@ -222,7 +222,7 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                 pricePerLesson: Number(tempProfile.pricePerLesson),
                 lessonDuration: tempProfile.lessonDuration ? Number(tempProfile.lessonDuration) : 45,
                 experienceYears: tempProfile.experienceYears ? Number(tempProfile.experienceYears) : 0,
-                bufferTime: tempProfile.bufferTime ? Number(tempProfile.bufferTime) : 15,
+                BufferTime: Number(tempProfile.BufferTime ?? 15),
                 bio: tempProfile.bio?.trim()
             };
 
@@ -246,8 +246,8 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                 Alert.alert('בוצע', 'הפרופיל עודכן בהצלחה');
 
                 if (onSetupComplete) onSetupComplete();
-            } catch (e) {
-                console.log(e);
+            } catch (error) {
+                throw error;
             }
         } catch (error: any) {
             console.error('Update Error:', error);

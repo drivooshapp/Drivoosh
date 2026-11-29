@@ -1,8 +1,10 @@
 import { User, Tutor } from '../models/index.js';
-import sgMail from '@sendgrid/mail';
+import { eraseAccount } from '../services/accountErasure.js';
+import { sendResetCode } from '../services/resetMail.js';
 import crypto from 'crypto';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
+import { setTimeout as delay } from 'node:timers/promises';
 
 
 
@@ -13,11 +15,12 @@ export const register = async (req, res) => {
             carModel, pricePerLesson, lessonDuration, experienceYears, bio
         } = req.body;
 
-        if (!acceptedTerms) {
+        if (!['student', 'tutor'].includes(role) || typeof email !== 'string' || /@deleted\.invalid$/i.test(email.trim())) return res.sendStatus(400);
+        if (acceptedTerms !== true) {
             return res.status(400).json({ message: "חובה לאשר את תנאי השימוש ומדיניות הפרטיות כדי להירשם" });
         }
 
-        if (!password || password.length < 6 || password.length > 12) {
+        if (typeof password !== 'string' || password.length < 6 || password.length > 12) {
             return res.status(400).json({ message: "הסיסמה חייבת לכלול בין 6 ל-12 תווים" });
         }
 
@@ -28,26 +31,19 @@ export const register = async (req, res) => {
 
         const hashedPassword = await bcrypt.hash(password, 10);
 
-        const newUser = await User.create({
-            firstName,
-            lastName,
-            email,
-            password: hashedPassword,
-            role,
-            acceptedTerms: true,
-            acceptedTermsAt: new Date()
-        });
+        const newUser = await User.sequelize.transaction(async transaction => {
+            const user = await User.create({
+                firstName, lastName, email, password: hashedPassword, role,
+                acceptedTerms: true, acceptedTermsAt: new Date()
+            }, { transaction });
 
-        if (role === 'tutor') {
-            await Tutor.create({
-                userId: newUser.id,
-                carModel,
-                pricePerLesson,
-                lessonDuration,
-                experienceYears,
-                bio
-            });
-        }
+            if (role === 'tutor') {
+                await Tutor.create({
+                    userId: user.id, carModel, pricePerLesson, lessonDuration, experienceYears, bio
+                }, { transaction });
+            }
+            return user;
+        });
 
         res.status(201).json({
             message: "משתמש נוצר בהצלחה",
@@ -59,7 +55,7 @@ export const register = async (req, res) => {
         });
 
     } catch (error) {
-        console.error(error);
+        console.error("Registration failed");
         res.status(500).json({ message: "שגיאת שרת ביצירת משתמש" });
     }
 }
@@ -71,7 +67,7 @@ export const login = async (req, res) => {
 
         const user = await User.findOne({ where: { email } });
 
-        if (!user) {
+        if (!user || user.accountDeletedAt) {
             return res.status(404).json({ message: "משתמש לא נמצא" });
         }
 
@@ -89,7 +85,7 @@ export const login = async (req, res) => {
         }
 
         const token = jwt.sign(
-            { id: user.id, role: user.role, tutorId: tutorId },
+            { id: user.id, role: user.role, tutorId, version: user.sessionVersion },
             process.env.JWT_SECRET,
             { expiresIn: '30d' }
         );
@@ -108,85 +104,103 @@ export const login = async (req, res) => {
         });
     }
     catch (error) {
-        console.error("Login Error:", error);
+        console.error("Login failed");
         res.status(500).json({ message: "שגיאה בתהליך ההתחברות" });
     }
 };
 
 
+const resetResponse = 'אם הכתובת רשומה והשליחה זמינה, יישלח קוד. אם לא התקבל קוד, נסו שוב בהמשך.';
+
+async function reserveResetLimits(limits) {
+    return User.sequelize.transaction(async transaction => {
+        const now = Date.now();
+        for (const [key, maximum, windowMs] of limits) {
+            const start = new Date(Math.floor(now / windowMs) * windowMs);
+            const [rows] = await User.sequelize.query(
+                `INSERT INTO password_reset_limits ("key", "windowStart", count)
+                 VALUES (:key, :start, 1)
+                 ON CONFLICT ("key", "windowStart") DO UPDATE SET count = password_reset_limits.count + 1
+                 WHERE password_reset_limits.count < :maximum RETURNING count`,
+                { replacements: { key, start, maximum }, transaction }
+            );
+            if (!rows.length) return false;
+        }
+        return true;
+    });
+}
+
 export const forgotPassword = async (req, res) => {
-    sgMail.setApiKey(process.env.SENDGRID_API_KEY);
-
+    const started = Date.now();
+    const { email } = req.body;
+    if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.sendStatus(400);
+    }
     try {
-        const { email } = req.body;
-        const user = await User.findOne({ where: { email } });
-
-        if (!user) return res.status(200).json({ message: "נשלח קוד למייל" });
-
-        const otp = Math.floor(100000 + Math.random() * 900000).toString();
-
-        user.resetPasswordToken = await bcrypt.hash(otp, 10);
-        user.resetPasswordExpires = Date.now() + 10 * 60 * 1000;
-        await user.save();
-
-        await sgMail.send({
-            to: email,
-            from: process.env.FROM_EMAIL,
-            subject: 'קוד אימות לאיפוס סיסמה - Drivoosh',
-            html: `<div style="direction: rtl; text-align: right;">
-                    <h2>שלום ${user.firstName},</h2>
-                    <p>הקוד שלך לאיפוס הסיסמה הוא: <b style="font-size: 20px;">${otp}</b></p>
-                    <p>הקוד תקף ל-10 דקות.</p>
-                   </div>`
-        });
-
-        res.status(200).json({ message: "הקוד נשלח בהצלחה" });
+        const emailKey = crypto.createHash('sha256').update(email.toLowerCase()).digest('hex');
+        const ipKey = crypto.createHash('sha256').update(String(req.ip)).digest('hex');
+        const withinRequestLimits = await reserveResetLimits([
+            [`hour:ip:${ipKey}`, 8, 3_600_000],
+            [`minute:email:${emailKey}`, 1, 60_000],
+            [`day:email:${emailKey}`, 5, 86_400_000]
+        ]);
+        const account = withinRequestLimits && await User.findOne({ where: { email, accountDeletedAt: null }, attributes: ['id'] });
+        if (account && await reserveResetLimits([['day:global', 200, 86_400_000]])) {
+            await User.sequelize.transaction(async transaction => {
+                const user = await User.findByPk(account.id, { transaction, lock: transaction.LOCK.UPDATE });
+                if (!user || user.accountDeletedAt || user.resetPasswordExpires > new Date(Date.now() + 540_000)) return;
+                const code = String(crypto.randomInt(100000, 1000000));
+                const token = await bcrypt.hash(code, 10);
+                await sendResetCode(user.email, code);
+                await user.update({
+                    resetPasswordToken: token, resetPasswordExpires: new Date(Date.now() + 600_000),
+                    resetPasswordAttempts: 0
+                }, { transaction });
+            });
+        }
+    } catch {
+        // Never disclose whether the address exists or log provider bodies or OTPs.
+        console.warn('Password reset request could not be processed');
     }
-    catch (e) {
-        console.log("error ", error.response?.data?.message || error.response)
-        res.status(500).json({ message: "שגיאה בשליחת המייל" });
-    }
+    await delay(Math.max(0, 5600 - (Date.now() - started)));
+    return res.status(202).json({ message: resetResponse });
 };
-
 
 export const resetPassword = async (req, res) => {
+    const { email, otp, newPassword } = req.body;
+    const badCode = { status: 400, message: 'הקוד אינו תקף' };
+    if (typeof email !== 'string' || email.length > 254 || typeof otp !== 'string' || !/^\d{6}$/.test(otp) ||
+        typeof newPassword !== 'string' || newPassword.length < 6 || newPassword.length > 12) {
+        return res.status(400).json({ message: 'פרטי האיפוס אינם תקינים' });
+    }
     try {
-        const { email, otp, newPassword } = req.body;
-        const user = await User.findOne({ where: { email } });
-
-        if (!user || !user.resetPasswordToken || user.resetPasswordExpires < Date.now()) {
-            return res.status(400).json({ message: "הקוד פג תוקף או לא קיים" });
-        }
-
-        const isValid = await bcrypt.compare(otp, user.resetPasswordToken);
-        if (!isValid) return res.status(400).json({ message: "קוד שגוי" });
-
-        user.password = await bcrypt.hash(newPassword, 10);
-        user.resetPasswordToken = null;
-        user.resetPasswordExpires = null;
-        await user.save();
-
-        res.status(200).json({ message: "הסיסמה שונתה בהצלחה" });
-    } catch (e) {
-        res.status(500).json({ message: "שגיאה באיפוס הסיסמה" });
+        const result = await User.sequelize.transaction(async transaction => {
+            const user = await User.findOne({ where: { email }, transaction, lock: transaction.LOCK.UPDATE });
+            if (user?.accountDeletedAt || !user?.resetPasswordToken || user.resetPasswordExpires <= new Date() ||
+                user.resetPasswordAttempts >= 5) return badCode;
+            if (!await bcrypt.compare(otp, user.resetPasswordToken)) {
+                await user.increment('resetPasswordAttempts', { transaction });
+                return badCode;
+            }
+            await user.update({
+                password: await bcrypt.hash(newPassword, 10),
+                resetPasswordToken: null, resetPasswordExpires: null, resetPasswordAttempts: 0,
+                sessionVersion: user.sessionVersion + 1
+            }, { transaction });
+            return { status: 200, message: 'הסיסמה שונתה בהצלחה' };
+        });
+        return res.status(result.status).json({ message: result.message });
+    } catch {
+        return res.status(500).json({ message: 'שגיאה באיפוס הסיסמה' });
     }
 };
 
-
 export const deleteAccount = async (req, res) => {
-    console.log("Starting deletion process...");
+    if (req.body?.confirm !== true) return res.status(400).json({ message: 'נדרש אישור מפורש למחיקת החשבון' });
     try {
-        const studentId = req.user.id;
-
-        const deletedUser = await Student.findByIdAndDelete(studentId);
-
-        if (!deletedUser) {
-            return res.status(404).json({ message: "משתמש לא נמצא" });
-        }
-
-        res.status(200).json({ message: "החשבון נמחק בהצלחה" });
-    } catch (error) {
-        console.error("Error deleting account:", error);
-        res.status(500).json({ message: "שגיאת שרת פנימית בנסיון למחוק את החשבון" });
+        if (!await eraseAccount(req.user.id)) return res.sendStatus(404);
+        return res.json({ message: 'החשבון נמחק בהצלחה' });
+    } catch {
+        return res.status(500).json({ message: 'שגיאה במחיקת החשבון' });
     }
 };

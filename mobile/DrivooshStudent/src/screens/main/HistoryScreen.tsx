@@ -1,7 +1,8 @@
 import { calendarDate, lessonDay } from '../../utils/lessonTime';
 import LoadingScreen from '@/src/components/LoadingScreen';
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { FlatList, Image, Modal, StatusBar, StyleSheet, Text, TouchableOpacity, View, ScrollView, ActivityIndicator } from 'react-native';
 import apiClient from '../../api/apiClient';
 
@@ -25,7 +26,8 @@ interface Lesson {
 interface GoalProgress {
   id: string;
   isChecked: boolean;
-  rating: number;
+  rating?: number;
+  kind?: 'practice';
   notes: string;
   goalDetails?: {
     title: string;
@@ -70,9 +72,9 @@ export default function HistoryScreen({ navigation }: any) {
     }
   };
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     fetchHistory();
-  }, []);
+  }, []));
 
   const handleLessonPress = (lesson: Lesson) => {
     setSelectedLesson(lesson);
@@ -189,7 +191,7 @@ export default function HistoryScreen({ navigation }: any) {
                         <View style={styles.goalHeaderRow}>
                           <Text style={styles.goalTitleText}>{item.goalDetails?.title || 'מטרה'}</Text>
 
-                          <View style={styles.triangleStarsContainer}>
+                          {item.kind !== 'practice' && (<View style={styles.triangleStarsContainer}>
                             <View style={styles.topStarRow}>
                               <Ionicons
                                 name={1 <= (item.rating || 0) ? "star" : "star-outline"}
@@ -210,7 +212,7 @@ export default function HistoryScreen({ navigation }: any) {
                                 style={{ marginRight: 4 }}
                               />
                             </View>
-                          </View>
+                          </View>)}
                         </View>
 
                         {item.notes && item.notes.trim().length > 0 && (
