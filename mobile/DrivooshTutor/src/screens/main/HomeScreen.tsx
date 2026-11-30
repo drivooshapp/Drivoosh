@@ -156,9 +156,17 @@ export default function HomeScreen({ navigation }: any) {
       console.log('Error:', error);
     } finally {
       setLoading(false);
-      setRefreshing(false);
     }
   }, []);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await fetchDashboard();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const nextLesson = tutor?.nextLesson;
   const nextDate = nextLesson?.lessonDate || nextLesson?.date;
@@ -193,25 +201,34 @@ export default function HomeScreen({ navigation }: any) {
     return () => clearTimeout(timer);
   }, [endsAt, fetchDashboard, now, nowMs, startsAt]));
 
-  useEffect(() => {
-    if (tutor) {
-      const total = tutor.stats.todayLessons || 0;
-      const completed = tutor.stats.completedToday || 0;
-      const targetPercent = total > 0 ? completed / total : 0;
-      progressAnim.setValue(0);
-      Animated.parallel([
-        Animated.timing(progressAnim, { toValue: Math.min(targetPercent, 1), duration: 1400, easing: Easing.bezier(0.16, 1, 0.3, 1), useNativeDriver: false, }),
-        Animated.spring(scaleAnim, { toValue: 1, friction: 9, tension: 40, useNativeDriver: true, }),
-        Animated.timing(fadeAnim, { toValue: 1, duration: 400, useNativeDriver: true, }),
-        Animated.spring(percentPopAnim, {
-          toValue: 1, friction: 7, tension: 50, useNativeDriver: true,
-        }),
-      ]).start();
-    }
-  }, [tutor]);
-
+  const hasDashboard = tutor !== null;
   const totalLessons = tutor?.stats.todayLessons || 0;
   const completedLessons = tutor?.stats.completedToday || 0;
+  const targetProgress = totalLessons > 0 ? Math.min(completedLessons / totalLessons, 1) : 0;
+
+  useEffect(() => {
+    if (!hasDashboard) return;
+    const entrance = Animated.parallel([
+      Animated.spring(scaleAnim, { toValue: 1, friction: 9, tension: 40, useNativeDriver: true }),
+      Animated.timing(fadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }),
+      Animated.spring(percentPopAnim, { toValue: 1, friction: 7, tension: 50, useNativeDriver: true }),
+    ]);
+    entrance.start();
+    return () => entrance.stop();
+  }, [hasDashboard, scaleAnim, fadeAnim, percentPopAnim]);
+
+  useEffect(() => {
+    if (!hasDashboard) return;
+    const progress = Animated.timing(progressAnim, {
+      toValue: targetProgress,
+      duration: 1400,
+      easing: Easing.bezier(0.16, 1, 0.3, 1),
+      useNativeDriver: false,
+    });
+    progress.start();
+    return () => progress.stop();
+  }, [hasDashboard, targetProgress, progressAnim]);
+
   const remainingLessons = Math.max(totalLessons - completedLessons, 0);
   const percent = totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0;
 
@@ -271,7 +288,7 @@ export default function HomeScreen({ navigation }: any) {
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
-          onRefresh={() => { setRefreshing(true); fetchDashboard(); }}
+          onRefresh={handleRefresh}
           colors={['#00C2E8']}
           tintColor="#00C2E8"
         />

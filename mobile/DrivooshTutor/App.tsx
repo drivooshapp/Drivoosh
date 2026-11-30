@@ -206,9 +206,11 @@ function DrawerNavigator({ onLogout, userData: initialUserData }: any) {
                 listeners={({ navigation, route }) => ({
                     drawerItemPress: event => {
                         event.preventDefault();
-                        const stackKey = navigation.getState().routes.find(item => item.key === route.key)?.state?.key;
-                        if (stackKey) {
-                            navigation.dispatch({ ...StackActions.popToTop(), target: stackKey });
+                        const stack = navigation.getState().routes.find(item => item.key === route.key)?.state;
+                        if (stack?.type === 'stack' && stack.key && typeof stack.index === 'number' &&
+                            stack.index > 0 && stack.index < stack.routes.length &&
+                            stack.routes[0]?.name === 'AllStudents') {
+                            navigation.dispatch({ ...StackActions.popToTop(), target: stack.key });
                         }
                         navigation.dispatch(DrawerActions.jumpTo('StudentsStack'));
                         navigation.dispatch(DrawerActions.closeDrawer());
@@ -217,7 +219,6 @@ function DrawerNavigator({ onLogout, userData: initialUserData }: any) {
                 options={{
                     title: 'התלמידים שלי',
                     drawerLabel: 'התלמידים שלי',
-                    popToTopOnBlur: true,
                     drawerIcon: ({ color }) => (
                         <Ionicons
                             name="people-outline"
