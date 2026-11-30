@@ -1,3 +1,4 @@
+import GoogleAuthButton from '@/src/components/GoogleAuthButton';
 import { clearSession } from '../../api/session';
 import LoadingScreen from '@/src/components/LoadingScreen';
 import { Ionicons } from '@expo/vector-icons';
@@ -343,6 +344,7 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                         </TouchableOpacity>
                     </View>
 
+                    <GoogleAuthButton operation="link" />
                     <TouchableOpacity style={styles.deleteAccountBtn} onPress={handleDeleteAccount} activeOpacity={0.7}>
                         <Text style={styles.deleteAccountText}>מחיקת חשבון לצמיתות</Text>
                         <Ionicons name="trash-outline" size={16} color="#FF4A4A" />

@@ -1,3 +1,5 @@
+import { googleAudience, verifyGoogleIdentity } from '../services/googleIdentity.js';
+import { fn, col, where } from 'sequelize';
 import { User, Tutor } from '../models/index.js';
 import { eraseAccount } from '../services/accountErasure.js';
 import { sendResetCode } from '../services/resetMail.js';
@@ -24,14 +26,11 @@ export const register = async (req, res) => {
             return res.status(400).json({ message: "הסיסמה חייבת לכלול בין 6 ל-12 תווים" });
         }
 
-        const existingUser = await User.findOne({ where: { email } });
-        if (existingUser) {
-            return res.status(400).json({ message: "כתובת המייל כבר קיימת במערכת" });
-        }
-
         const hashedPassword = await bcrypt.hash(password, 10);
 
         const newUser = await User.sequelize.transaction(async transaction => {
+            await lockEmail(email, transaction);
+            if (await User.findOne({ where: matchingEmail(email), transaction })) throw googleConflict();
             const user = await User.create({
                 firstName, lastName, email, password: hashedPassword, role,
                 acceptedTerms: true, acceptedTermsAt: new Date()
@@ -55,6 +54,7 @@ export const register = async (req, res) => {
         });
 
     } catch (error) {
+        if (error instanceof GoogleAuthError) return res.status(400).json({ message: "כתובת המייל כבר קיימת במערכת" });
         console.error("Registration failed");
         res.status(500).json({ message: "שגיאת שרת ביצירת משתמש" });
     }
@@ -76,32 +76,7 @@ export const login = async (req, res) => {
             return res.status(401).json({ message: "סיסמה שגויה" });
         }
 
-        let tutorId = null;
-        if (user.role === 'tutor') {
-            const tutor = await Tutor.findOne({ where: { userId: user.id } });
-            if (tutor) {
-                tutorId = tutor.id;
-            }
-        }
-
-        const token = jwt.sign(
-            { id: user.id, role: user.role, tutorId, version: user.sessionVersion },
-            process.env.JWT_SECRET,
-            { expiresIn: '30d' }
-        );
-
-        res.status(200).json({
-            message: "התחברת בהצלחה",
-            token,
-            user: {
-                id: user.id,
-                tutorId: tutorId,
-                firstName: user.firstName,
-                role: user.role,
-                profileImage: user.profileImage,
-                isSetupComplete: user.isSetupComplete
-            }
-        });
+        res.status(200).json(await sessionFor(user));
     }
     catch (error) {
         console.error("Login failed");
@@ -109,6 +84,152 @@ export const login = async (req, res) => {
     }
 };
 
+
+async function sessionFor(user) {
+    let tutorId = null;
+    if (user.role === 'tutor') {
+        const tutor = await Tutor.findOne({ where: { userId: user.id } });
+        if (tutor) {
+            tutorId = tutor.id;
+        }
+    }
+
+    const token = jwt.sign(
+        { id: user.id, role: user.role, tutorId, version: user.sessionVersion },
+        process.env.JWT_SECRET,
+        { expiresIn: '30d' }
+    );
+
+    return {
+        message: "התחברת בהצלחה",
+        token,
+        user: {
+            id: user.id,
+            tutorId: tutorId,
+            firstName: user.firstName,
+            role: user.role,
+            profileImage: user.profileImage,
+            isSetupComplete: user.isSetupComplete
+        }
+    };
+}
+
+function lockEmail(email, transaction) {
+    return User.sequelize.query('SELECT pg_advisory_xact_lock(hashtextextended(:email, 13671))', {
+        replacements: { email: email.toLowerCase() }, transaction,
+    });
+}
+
+const matchingEmail = email => where(fn('lower', col('email')), email.toLowerCase());
+
+class GoogleAuthError extends Error {
+    constructor(status, message) {
+        super(message);
+        this.status = status;
+    }
+}
+
+const googleConflict = () => new GoogleAuthError(409,
+    'לא ניתן לקשר את חשבון Google. אם כבר יש לך חשבון, התחברו אליו וקשרו את Google דרך הפרופיל.');
+
+async function findGoogleUser(subject, transaction) {
+    const [[identity]] = await User.sequelize.query(
+        'SELECT "userId" FROM google_identities WHERE subject = :subject',
+        { replacements: { subject }, transaction },
+    );
+    if (!identity) return null;
+    const user = await User.findByPk(identity.userId, { transaction, lock: transaction.LOCK.UPDATE });
+    return user?.accountDeletedAt ? null : user;
+}
+
+function storeGoogleIdentity(user, subject, transaction) {
+    return User.sequelize.query('INSERT INTO google_identities ("userId", subject) VALUES (:userId, :subject)', {
+        replacements: { userId: user.id, subject }, transaction,
+    });
+}
+
+async function handleGoogleRequest(req, res, operation) {
+    const { idToken } = req.body ?? {};
+    const role = operation === 'link' ? req.user.role : req.body?.role;
+    if (!['student', 'tutor'].includes(role)) return res.sendStatus(400);
+    const audience = googleAudience(role);
+    if (!audience) return res.status(503).json({ message: 'הכניסה עם Google עדיין אינה זמינה' });
+    if (typeof idToken !== 'string' || !idToken || idToken.length > 8192) return res.sendStatus(400);
+
+    let google;
+    try {
+        google = await verifyGoogleIdentity(idToken, audience);
+    } catch {
+        return res.status(401).json({ message: 'לא ניתן לאמת את ההתחברות עם Google' });
+    }
+
+    try {
+        const user = await User.sequelize.transaction(async transaction => {
+            await lockEmail(google.email, transaction);
+
+            if (operation === 'link') {
+                const user = await User.findByPk(req.user.id, { transaction, lock: transaction.LOCK.UPDATE });
+                if (!user || user.accountDeletedAt || user.role !== role) throw new GoogleAuthError(403, 'אין הרשאה לקשר חשבון');
+                if (user.email.toLowerCase() !== google.email) {
+                    throw new GoogleAuthError(400, 'כתובת Google צריכה להתאים לכתובת החשבון ב־Drivoosh');
+                }
+                const [[identity]] = await User.sequelize.query(
+                    'SELECT subject FROM google_identities WHERE "userId" = :userId',
+                    { replacements: { userId: user.id }, transaction },
+                );
+                if (identity?.subject !== google.subject) {
+                    if (identity) throw googleConflict();
+                    await storeGoogleIdentity(user, google.subject, transaction);
+                }
+                return user;
+            }
+
+            const existing = await findGoogleUser(google.subject, transaction);
+            if (existing) {
+                if (existing.role !== role) throw new GoogleAuthError(403, 'החשבון משויך לאפליקציית Drivoosh השנייה');
+                return existing;
+            }
+
+            if (await User.findOne({ where: matchingEmail(google.email), transaction })) throw googleConflict();
+            if (operation === 'login') {
+                throw new GoogleAuthError(404, 'חשבון Google עדיין לא מקושר. אפשר להירשם או לקשר אותו דרך הפרופיל.');
+            }
+            if (req.body.acceptedTerms !== true) throw new GoogleAuthError(400, 'יש לאשר את תנאי השימוש ומדיניות הפרטיות');
+            if (!google.authoritativeEmail) {
+                throw new GoogleAuthError(400, 'אפשר להירשם עם סיסמה ולקשר את Google דרך הפרופיל לאחר הכניסה');
+            }
+
+            const firstName = typeof req.body.firstName === 'string' && req.body.firstName.trim()
+                ? req.body.firstName.trim() : google.firstName?.trim();
+            const lastName = typeof req.body.lastName === 'string' && req.body.lastName.trim()
+                ? req.body.lastName.trim() : google.lastName?.trim();
+            if (![firstName, lastName].every(name => name && name.length >= 2 && name.length <= 20)) {
+                throw new GoogleAuthError(400, 'יש למלא שם פרטי ושם משפחה באורך 2 עד 20 תווים ולנסות שוב');
+            }
+
+            const password = await bcrypt.hash(crypto.randomBytes(32).toString('base64url'), 10);
+            const user = await User.create({
+                firstName, lastName, email: google.email, role, password,
+                acceptedTerms: true, acceptedTermsAt: new Date(),
+            }, { transaction });
+            if (role === 'tutor') await Tutor.create({ userId: user.id }, { transaction });
+            await storeGoogleIdentity(user, google.subject, transaction);
+            return user;
+        });
+
+        if (operation === 'link') return res.sendStatus(204);
+        return res.json(await sessionFor(user));
+    } catch (error) {
+        if (error.original?.code === '23505') error = googleConflict();
+        if (error instanceof GoogleAuthError) return res.status(error.status).json({ message: error.message });
+        console.error('Google authentication failed');
+        return res.status(500).json({ message: 'לא ניתן להשלים את הפעולה כרגע' });
+    }
+}
+
+export const googleLogin = (req, res) => handleGoogleRequest(req, res, 'login');
+export const googleRegister = (req, res) => handleGoogleRequest(req, res, 'register');
+export const googleLink = (req, res) => handleGoogleRequest(req, res, 'link');
 
 const resetResponse = 'אם הכתובת רשומה והשליחה זמינה, יישלח קוד. אם לא התקבל קוד, נסו שוב בהמשך.';
 

@@ -1,6 +1,6 @@
-import { saveSessionToken } from '../../api/session';
+import GoogleAuthButton from '@/src/components/GoogleAuthButton';
+import { finishLogin } from '../../api/session';
 import LoadingScreen from '@/src/components/LoadingScreen';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useState } from 'react';
 import { Alert, Image, KeyboardAvoidingView, Platform, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -25,9 +25,8 @@ export default function LoginScreen({ navigation, onLoginSuccess }: any) {
       setLoading(true);
       const response = await apiClient.post('/user/login', { email, password });
       const { token, user } = response.data;
-      const { firstName, isSetupComplete } = user;
+      const firstName = user?.firstName;
       const role = user?.role;
-      const currentUserId = user?.id;
 
       if (!token || !firstName) {
         Alert.alert('שגיאה', 'התחברות נכשלה, לא התקבלו פרטי משתמש תקינים');
@@ -39,13 +38,7 @@ export default function LoginScreen({ navigation, onLoginSuccess }: any) {
         return;
       }
 
-      await saveSessionToken(token);
-      await AsyncStorage.setItem('userName', firstName);
-      await AsyncStorage.setItem('currentUserId', currentUserId);
-      await AsyncStorage.setItem('isSetupComplete', String(isSetupComplete));
-      if (user.profileImage) {
-        await AsyncStorage.setItem('profileImage', user.profileImage);
-      }
+      await finishLogin(response.data, 'student');
 
       if (onLoginSuccess) {
         await onLoginSuccess();
@@ -146,6 +139,8 @@ export default function LoginScreen({ navigation, onLoginSuccess }: any) {
             >
               <Text style={styles.buttonText}>התחבר</Text>
             </TouchableOpacity>
+
+            <GoogleAuthButton operation="login" onLoginSuccess={onLoginSuccess} />
 
 
             <TouchableOpacity

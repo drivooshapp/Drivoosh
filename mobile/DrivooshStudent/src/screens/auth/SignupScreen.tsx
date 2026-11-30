@@ -1,3 +1,4 @@
+import GoogleAuthButton from '@/src/components/GoogleAuthButton';
 import React, { useState } from 'react';
 import { Alert, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,7 +8,7 @@ import apiClient from '../../api/apiClient';
 import LoadingScreen from '@/src/components/LoadingScreen';
 
 
-export default function SignupScreen() {
+export default function SignupScreen({ onLoginSuccess }: { onLoginSuccess?: () => void | Promise<void> }) {
     const navigation = useNavigation<any>();
     const [firstName, setFirstName] = useState('');
     const [lastName, setLastName] = useState('');
@@ -192,6 +193,9 @@ export default function SignupScreen() {
                         >
                             <Text style={styles.buttonText}>הירשם כסטודנט</Text>
                         </TouchableOpacity>
+
+                        <GoogleAuthButton operation="register" onLoginSuccess={onLoginSuccess}
+                            signup={{ firstName, lastName, acceptedTerms: isChecked }} />
 
                         <TouchableOpacity
                             onPress={() => navigation.navigate('Login')}

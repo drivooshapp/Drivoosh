@@ -73,6 +73,9 @@ export async function eraseAccount(userId) {
                 await User.sequelize.query('DELETE FROM password_reset_limits WHERE "key" IN (:keys)', {
                     replacements: { keys: [`minute:email:${emailKey}`, `day:email:${emailKey}`] }, transaction
                 });
+                await User.sequelize.query('DELETE FROM google_identities WHERE "userId" = :userId', {
+                    replacements: { userId }, transaction
+                });
                 await user.update({
                     accountDeletedAt: new Date(), firstName: 'חשבון', lastName: 'שנמחק',
                     email: `${randomUUID()}@deleted.invalid`, password: '!',

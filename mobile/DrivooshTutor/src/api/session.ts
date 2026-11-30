@@ -49,3 +49,27 @@ export function onSessionCleared(listener: () => void) {
     listeners.add(listener);
     return () => { listeners.delete(listener); };
 }
+
+export type LoginResponse = {
+    token: string;
+    user: { id: string; role: string; firstName: string; isSetupComplete: boolean; profileImage?: string | null };
+};
+
+export async function finishLogin({ token, user }: LoginResponse, role: 'student' | 'tutor') {
+    if (!token || !user?.id || !user.firstName || user.role !== role) {
+        throw new Error('Invalid Drivoosh session');
+    }
+    await saveSessionToken(token);
+    const profile: [string, string][] = [
+        ['userName', user.firstName],
+        ['currentUserId', user.id],
+        ['isSetupComplete', String(user.isSetupComplete)],
+    ];
+    if (user.profileImage) profile.push(['profileImage', user.profileImage]);
+    try {
+        await AsyncStorage.multiSet(profile);
+    } catch (error) {
+        await clearSession();
+        throw error;
+    }
+}
