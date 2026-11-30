@@ -1,8 +1,8 @@
+import { formatAddress, navigationAddress, navigationUrl } from '../utils/address';
 import { lessonInstant } from '../utils/lessonTime';
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, Platform, Modal, Image, TouchableOpacity, ActivityIndicator, Animated, Alert } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, Platform, Modal, Image, TouchableOpacity, ActivityIndicator, Animated, Alert, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import moovitLogo from "../../assets/navigateLogos/moovitLogo.png";
 import googleMapsLogo from "../../assets/navigateLogos/googleMapsLogo.png";
 import wazeLogo from "../../assets/navigateLogos/wazeLogo.png";
 import apiClient from '../../src/api/apiClient';
@@ -34,7 +34,6 @@ interface UpcomingLessonModalProps {
     checkScale: Animated.Value;
     actionLoading: boolean;
     onApproveLesson: (bookingId: string) => void;
-    onNavigateToApp: (address: string, app: 'waze' | 'google' | 'moovit') => void;
     onOpenProgress: () => void;
     onCallStudent: (phoneNumber: string) => void;
     onRefreshData?: () => void;
@@ -48,12 +47,39 @@ export default function UpcomingLessonModal({
     checkScale,
     actionLoading,
     onApproveLesson,
-    onNavigateToApp,
     onOpenProgress,
     onCallStudent,
     onRefreshData,
 }: UpcomingLessonModalProps) {
+    const [now, setNow] = useState(Date.now);
+    const end = selectedBooking ? lessonInstant(selectedBooking.lessonDate, selectedBooking.endTime).getTime() : NaN;
+    const navigationDeadline = selectedBooking?.status === 'pending'
+        ? lessonInstant(selectedBooking.lessonDate, selectedBooking.startTime).getTime() : end;
+    useEffect(() => {
+        if (!visible || !Number.isFinite(navigationDeadline)) return;
+        setNow(Date.now());
+        const delay = navigationDeadline - Date.now();
+        if (delay <= 0 || delay > 2_147_483_647) return;
+        const timeout = setTimeout(() => setNow(Date.now()), delay);
+        return () => clearTimeout(timeout);
+    }, [visible, navigationDeadline]);
+
     if (!selectedBooking) return null;
+
+    const upcomingRequest = selectedBooking.status === 'pending' &&
+        lessonInstant(selectedBooking.lessonDate, selectedBooking.startTime).getTime() > now;
+    const canNavigate = (upcomingRequest || selectedBooking.status === 'confirmed')
+        && end > now && !!navigationAddress(selectedBooking.pickupLocation);
+
+    const openNavigation = async (app: 'waze' | 'google') => {
+        if (!canNavigate || navigationDeadline <= Date.now()) return;
+        try {
+            const url = navigationUrl(app, selectedBooking.pickupLocation);
+            if (url) await Linking.openURL(url);
+        } catch {
+            Alert.alert('לא ניתן לפתוח ניווט', 'שירות הניווט אינו זמין במכשיר כרגע.');
+        }
+    };
 
     const lessonEnded = selectedBooking.status === 'confirmed' &&
         lessonInstant(selectedBooking.lessonDate, selectedBooking.endTime) <= new Date();
@@ -165,22 +191,19 @@ export default function UpcomingLessonModal({
                                 <Text style={styles.premiumCardTitle}>מיקום איסוף</Text>
                             </View>
                             <View style={styles.cardContentInnerVertical}>
-                                <Text style={styles.cleanAddressText}>{selectedBooking.pickupLocation}</Text>
+                                <Text style={styles.cleanAddressText}>{formatAddress(selectedBooking.pickupLocation) || 'טרם עודכן'}</Text>
 
-                                <View style={styles.premiumNavigationRow}>
+                                {canNavigate && <View style={styles.premiumNavigationRow}>
                                     <Text style={styles.premiumNavLabel}>ניווט מהיר באמצעות</Text>
                                     <View style={styles.premiumIconsGroup}>
-                                        <TouchableOpacity style={styles.appIconWrapper} onPress={() => onNavigateToApp(selectedBooking.pickupLocation, 'waze')}>
+                                        <TouchableOpacity style={styles.appIconWrapper} accessibilityRole="button" accessibilityLabel="פתיחת Waze" onPress={() => openNavigation('waze')}>
                                             <Image source={wazeLogo} style={styles.appIconImage} />
                                         </TouchableOpacity>
-                                        <TouchableOpacity style={styles.appIconWrapper} onPress={() => onNavigateToApp(selectedBooking.pickupLocation, 'google')}>
+                                        <TouchableOpacity style={styles.appIconWrapper} accessibilityRole="button" accessibilityLabel="פתיחת Google Maps" onPress={() => openNavigation('google')}>
                                             <Image source={googleMapsLogo} style={styles.appIconImage} />
                                         </TouchableOpacity>
-                                        <TouchableOpacity style={styles.appIconWrapper} onPress={() => onNavigateToApp(selectedBooking.pickupLocation, 'moovit')}>
-                                            <Image source={moovitLogo} style={styles.appIconImage} />
-                                        </TouchableOpacity>
                                     </View>
-                                </View>
+                                </View>}
                             </View>
                         </View>
 

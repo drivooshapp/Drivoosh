@@ -1,3 +1,4 @@
+import { formatAddress } from '../../utils/address';
 import { calendarDate, jerusalemClock, lessonDay, lessonInstant } from '../../utils/lessonTime';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
@@ -397,7 +398,7 @@ export default function HomeScreen({ navigation }: any) {
 
           <View style={styles.lessonInfo}>
             <Text style={styles.lessonTitle}>{displayedLesson.studentName || ''}</Text>
-            <Text style={styles.lessonSub} numberOfLines={1}>{displayedLesson.pickupLocation}</Text>
+            <Text style={styles.lessonSub} numberOfLines={1}>{formatAddress(displayedLesson.pickupLocation) || 'טרם עודכן'}</Text>
           </View>
 
           <Ionicons name="chevron-back" size={16} color="#94A3B8" />

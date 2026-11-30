@@ -1,3 +1,4 @@
+import { formatAddress } from '../../utils/address';
 import { calendarDate, lessonDay } from '../../utils/lessonTime';
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList, Image, RefreshControl, TouchableOpacity } from 'react-native';
@@ -153,7 +154,7 @@ export default function AllHistoryScreen({ navigation }: any) {
 
               <View style={styles.locationRow}>
                 <Ionicons name="location-outline" size={14} color="#737373" style={styles.locationIcon} />
-                <Text style={styles.locationText} numberOfLines={1}>{item.pickupLocation}</Text>
+                <Text style={styles.locationText} numberOfLines={1}>{formatAddress(item.pickupLocation) || 'טרם עודכן'}</Text>
               </View>
             </View>
 

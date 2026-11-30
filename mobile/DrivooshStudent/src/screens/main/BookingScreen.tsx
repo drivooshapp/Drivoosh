@@ -1,3 +1,5 @@
+import AddressPicker from '@/src/components/AddressPicker';
+import { emptyAddress, fullAddress, pickupText, PickupMode } from '@/src/utils/address';
 import { getSessionToken } from '../../api/session';
 import { calendarDate, jerusalemClock, lessonDay, lessonInstant } from '../../utils/lessonTime';
 import apiClient from '@/src/api/apiClient';
@@ -8,7 +10,6 @@ import { useFocusEffect } from '@react-navigation/native';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Calendar } from 'react-native-calendars';
-// import { GooglePlacesAutocomplete } from 'react-native-google-places-autocomplete';
 
 
 export default function NewBookingScreen({ navigation }: any) {
@@ -20,7 +21,13 @@ export default function NewBookingScreen({ navigation }: any) {
     const [showCalendar, setShowCalendar] = useState(false);
     const [lessonDate, setLessonDate] = useState('');
     const [startTime, setStartTime] = useState('');
-    const [pickupLocation, setPickupLocation] = useState('');
+    const [homeAddress, setHomeAddress] = useState('');
+    const [pickupChoice, setPickupChoice] = useState<PickupMode | null>(null);
+    const [otherAddress, setOtherAddress] = useState(emptyAddress);
+    const [freeLocation, setFreeLocation] = useState('');
+    const pickupMode = pickupChoice === 'home' && !homeAddress
+        ? 'free' : pickupChoice ?? (homeAddress ? 'home' : 'free');
+    const pickupLocation = pickupText(pickupMode, homeAddress, otherAddress, freeLocation);
     const [notes, setNotes] = useState('');
     const [lessonDuration, setLessonDuration] = useState<number | null>(null);
     const [availableSlots, setAvailableSlots] = useState<string[]>([]);
@@ -87,7 +94,7 @@ export default function NewBookingScreen({ navigation }: any) {
             setTutorId(tutor);
             const street = response.data?.street || '';
             const city = response.data?.city || '';
-            setPickupLocation(`${street}, ${city}`);
+            setHomeAddress(street.trim() && city.trim() ? fullAddress(city, street) : '');
             return true;
 
         } catch (error) {
@@ -215,6 +222,11 @@ export default function NewBookingScreen({ navigation }: any) {
             return;
         }
 
+        if (pickupLocation.length > 255) {
+            Alert.alert('שגיאה', 'מיקום האיסוף יכול לכלול עד 255 תווים');
+            return;
+        }
+
         const normalizeTime = (time: string) => time.padStart(5, '0');
 
         if (availableSlots.length > 0) {
@@ -256,7 +268,9 @@ export default function NewBookingScreen({ navigation }: any) {
 
                 setLessonDate('');
                 setStartTime('');
-                setPickupLocation('');
+                setPickupChoice(null);
+                setOtherAddress(emptyAddress);
+                setFreeLocation('');
                 setNotes('');
                 setAvailableSlots([]);
 
@@ -281,7 +295,7 @@ export default function NewBookingScreen({ navigation }: any) {
     if (loading) return <LoadingScreen />;
 
     return (
-        <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+        <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
             <Text style={styles.title}>שנתאם שיעור חדש?</Text>
 
             <Text style={styles.label}>תאריך השיעור</Text>
@@ -354,48 +368,40 @@ export default function NewBookingScreen({ navigation }: any) {
             )}
 
             <Text style={styles.label}>מיקום איסוף</Text>
+            {([
+                { mode: 'home', label: 'כתובת המגורים שלי' },
+                { mode: 'other', label: 'כתובת איסוף אחרת' },
+                { mode: 'free', label: 'מיקום חופשי' },
+            ] as const).filter(option => option.mode !== 'home' || homeAddress).map(({ mode, label }) => (
+                <TouchableOpacity
+                    key={mode}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: pickupMode === mode }}
+                    style={styles.pickupOption}
+                    onPress={() => setPickupChoice(mode)}
+                >
+                    <Ionicons name={pickupMode === mode ? 'radio-button-on' : 'radio-button-off'} size={18} color="#0194b1" />
+                    <View style={styles.pickupOptionText}>
+                        <Text style={styles.pickupLabel}>{label}</Text>
+                        {mode === 'home' && <Text style={styles.pickupPreview}>{homeAddress}</Text>}
+                    </View>
+                </TouchableOpacity>
+            ))}
 
-            <View style={styles.inputWrapper}>
-                <TextInput
-                    style={[styles.input, { color: getTextColor(pickupLocation) }]}
-                    value={pickupLocation}
-                    onChangeText={setPickupLocation}
-                    placeholder="(עיר, רחוב)"
-                />
-                <Ionicons name="location-outline" style={styles.inputIcon} />
-            </View>
-            {/* <Text style={styles.label}>מיקום איסוף</Text>
-            <View style={[styles.inputWrapper, { zIndex: 1000, height: 'auto', minHeight: 55 }]}>
-                <GooglePlacesAutocomplete
-                    placeholder="חפש עיר ורחוב..."
-                    onPress={(data, details = null) => {
-                        setPickupLocation(data.description);
-                    }}
-                    query={{
-                        key: 'YOUR_GOOGLE_API_KEY', // כאן שמים את המפתח מגוגל
-                        language: 'iw', // עברית
-                        components: 'country:il', // הגבלה לישראל בלבד
-                    }}
-                    styles={{
-                        container: { flex: 1, width: '100%' },
-                        textInput: {
-                            height: 50,
-                            color: '#1A1A1A',
-                            fontSize: 16,
-                            textAlign: 'right',
-                            backgroundColor: 'transparent',
-                        },
-                        description: { textAlign: 'right' },
-                        predefinedPlacesDescription: { color: '#00C2E8' },
-                        listView: { backgroundColor: '#fff', borderRadius: 10, elevation: 3, zIndex: 999 },
-                    }}
-                    enablePoweredByContainer={false} // מסיר את הלוגו של גוגל למטה
-                    fetchDetails={false}
-                    nearbyPlacesAPI="GooglePlacesSearch"
-                    debounce={400} // מחכה חצי שניה בין הקלדות כדי לחסוך קריאות ל-API
-                />
-                <Ionicons name="location-outline" style={styles.inputIcon} />
-            </View> */}
+            {pickupMode === 'other' && <AddressPicker value={otherAddress} onChange={setOtherAddress} />}
+            {pickupMode === 'free' && (
+                <View style={styles.inputWrapper}>
+                    <TextInput
+                        style={[styles.input, { color: getTextColor(freeLocation) }]}
+                        value={freeLocation}
+                        onChangeText={setFreeLocation}
+                        accessibilityLabel="תיאור מיקום"
+                        placeholder="ליד הכניסה לתחנה המרכזית"
+                        maxLength={255}
+                    />
+                    <Ionicons name="location-outline" style={styles.inputIcon} />
+                </View>
+            )}
 
             <Text style={styles.label}>הערות למורה (אופציונלי)</Text>
             <View style={[styles.inputWrapper, styles.textAreaWrapper]}>
@@ -462,6 +468,10 @@ export default function NewBookingScreen({ navigation }: any) {
 }
 
 const styles = StyleSheet.create({
+    pickupOption: { flexDirection: 'row-reverse', alignItems: 'center', gap: 8, paddingVertical: 8, minHeight: 44 },
+    pickupOptionText: { flex: 1 },
+    pickupLabel: { color: '#333', textAlign: 'right', writingDirection: 'rtl' },
+    pickupPreview: { color: '#0194b1', textAlign: 'right', writingDirection: 'rtl' },
     container: { flex: 1, backgroundColor: '#fff' },
     content: { padding: 25 },
     title: { fontSize: 21, fontWeight: 'bold', color: '#333', textAlign: 'right', marginBottom: 5 },

@@ -1,3 +1,5 @@
+import AddressPicker from '@/src/components/AddressPicker';
+import { emptyAddress, fullAddress, loadAddress, profileAddress } from '@/src/utils/address';
 import { clearSession } from '../../api/session';
 import LoadingScreen from '@/src/components/LoadingScreen';
 import { Ionicons } from '@expo/vector-icons';
@@ -43,6 +45,7 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
     const [isModalVisible, setModalVisible] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [tempProfile, setTempProfile] = useState<any>({});
+    const [address, setAddress] = useState(emptyAddress);
     const [fetching, setFetching] = useState(true);
     const [loading, setLoading] = useState(false);
 
@@ -150,10 +153,11 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
             if (!tempProfile.identityNumber || !tempProfile.identityNumber.trim()) {
                 newErrors.identityNumber = 'מספר זהות הוא שדה חובה';
             }
-            if (!tempProfile.city || !tempProfile.city.trim()) {
+            const savedAddress = profileAddress(address, { city: tempProfile.city, street: tempProfile.street });
+            if (!savedAddress.city?.trim()) {
                 newErrors.city = 'עיר היא שדה חובה';
             }
-            if (!tempProfile.street || !tempProfile.street.trim()) {
+            if (!savedAddress.street?.trim()) {
                 newErrors.street = 'רחוב הוא שדה חובה';
             }
 
@@ -178,8 +182,7 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                 firstName: tempProfile.firstName.trim(),
                 lastName: tempProfile.lastName.trim(),
                 identityNumber: tempProfile.identityNumber.trim(),
-                city: tempProfile.city.trim(),
-                street: tempProfile.street.trim(),
+                ...savedAddress,
                 phoneNumber: phoneResult.formatted,
                 hasPassedTheory: tempProfile.hasPassedTheory === true
             };
@@ -241,9 +244,10 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
             style={styles.container}
         >
             <ScrollView contentContainerStyle={styles.scrollContent} >
-                <Modal visible={isModalVisible} animationType="fade" transparent={true} statusBarTranslucent>
+                <Modal visible={isModalVisible} animationType="fade" transparent={true} statusBarTranslucent onRequestClose={closeModal}>
                     <View style={styles.modalOverlay}>
-                        <View style={styles.modalContent}>
+                        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalContent}>
+                            <ScrollView keyboardShouldPersistTaps="handled">
                             <Text style={styles.modalHeader}>עדכון פרטים</Text>
 
                             {[
@@ -251,8 +255,6 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                                 { key: 'lastName', placeholder: 'שם משפחה', keyboard: 'default', isRtl: true },
                                 { key: 'identityNumber', placeholder: 'מספר זהות', keyboard: 'phone-pad', isRtl: true },
                                 { key: 'phoneNumber', placeholder: 'טלפון', keyboard: 'phone-pad', isRtl: true },
-                                { key: 'city', placeholder: 'עיר', keyboard: 'default', isRtl: true },
-                                { key: 'street', placeholder: 'רחוב', keyboard: 'default', isRtl: true },
                             ].map((field) => (
                                 <View key={field.key} style={{ width: '100%', marginBottom: 15 }}>
                                     <View style={[styles.modalInputWrapper, errors[field.key] && { borderBottomColor: '#D32F2F' }]}>
@@ -287,6 +289,11 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                                     ) : null}
                                 </View>
                             ))}
+
+                            <AddressPicker value={address} errors={errors} onChange={next => {
+                                setAddress(next);
+                                setErrors(prev => ({ ...prev, city: '', street: '' }));
+                            }} />
 
                             <View style={styles.theorySection}>
                                 <Text style={styles.theoryLabel}>
@@ -369,7 +376,8 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                             <TouchableOpacity onPress={closeModal}>
                                 <Text style={styles.cancelText}>ביטול</Text>
                             </TouchableOpacity>
-                        </View>
+                            </ScrollView>
+                        </KeyboardAvoidingView>
                     </View>
                 </Modal>
 
@@ -401,6 +409,8 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                                 ...profile,
                                 hasPassedTheory: profile.studentFields?.hasPassedTheory === true
                             });
+                            setAddress(loadAddress(profile.city, profile.street));
+                            setErrors({});
                             setModalVisible(true);
                         }}
                     >
@@ -421,8 +431,7 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
 
                     <Text style={[styles.sectionTitle]}>כתובת</Text>
 
-                    <InputField label="עיר" value={profile.city || ''} editable={false} />
-                    <InputField label="רחוב" value={profile.street || ''} editable={false} />
+                    <InputField label="כתובת" value={fullAddress(profile.city, profile.street)} editable={false} />
                 </View>
 
                 <View style={styles.footerSection}>
@@ -485,7 +494,7 @@ const styles = StyleSheet.create({
     avatarInitial: { color: '#fff', fontSize: 16, fontWeight: 'bold', textAlign: 'center', includeFontPadding: false, textAlignVertical: 'center', },
     avatarPlaceholder: { width: 30, height: 30, borderRadius: 18, backgroundColor: '#017f98', justifyContent: 'center', alignItems: 'center', overflow: 'hidden' },
     modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' },
-    modalContent: { backgroundColor: '#fff', width: '85%', borderRadius: 15, padding: 25, elevation: 10 },
+    modalContent: { backgroundColor: '#fff', width: '85%', maxHeight: '90%', borderRadius: 15, padding: 25, elevation: 10 },
     modalHeader: { fontSize: 18, fontWeight: 'bold', marginBottom: 20, textAlign: 'center' },
     modalInputWrapper: { flexDirection: 'row', alignItems: 'center', borderBottomColor: '#d7d7d7', borderBottomWidth: 1.5, marginBottom: 8, paddingHorizontal: 5 },
     modalInput: { flex: 1, paddingVertical: 8, textAlign: 'right', fontSize: 15, color: '#333' },
