@@ -1,3 +1,4 @@
+import { formatAddress } from '../../utils/address';
 import React, { useCallback, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import { View, Text, StyleSheet, Image, TouchableOpacity, ScrollView, Platform, Linking, Alert } from "react-native";
@@ -245,10 +246,10 @@ export default function StudentProfile({ route, navigation }: StudentProfileProp
                 {formatTime(lastLesson.startTime)}-{formatTime(lastLesson.endTime)}  •  {formatDate(lastLesson.date)}
               </Text>
             </View>
-            {lastLesson.pickupLocation ? (
+            {formatAddress(lastLesson.pickupLocation) ? (
               <View style={styles.lessonLocation}>
                 <Ionicons name="location-outline" size={13} color="#64748b" />
-                <Text style={styles.locationText} numberOfLines={1}>{lastLesson.pickupLocation}</Text>
+                <Text style={styles.locationText} numberOfLines={1}>{formatAddress(lastLesson.pickupLocation)}</Text>
               </View>
             ) : null}
           </View>
@@ -336,7 +337,7 @@ export default function StudentProfile({ route, navigation }: StudentProfileProp
             </View>
             <View style={styles.lessonLocation}>
               <Ionicons name="location-outline" size={13} color="#64748b" />
-              <Text style={styles.locationText} numberOfLines={1}>{nextLesson.pickupLocation}</Text>
+              <Text style={styles.locationText} numberOfLines={1}>{formatAddress(nextLesson.pickupLocation) || 'טרם עודכן'}</Text>
             </View>
           </View>
         ) : (
@@ -364,9 +365,9 @@ export default function StudentProfile({ route, navigation }: StudentProfileProp
           <Text style={styles.infoVal}>{student.email || "-"}</Text>
           <Ionicons name="mail-outline" size={18} color="#64748b" style={styles.infoIcon} />
         </View>
-        {student.city || student.street ? (
+        {formatAddress(student.street, student.city) ? (
           <View style={styles.infoLine}>
-            <Text style={styles.infoVal}>{student.street || ""}, {student.city || ""}</Text>
+            <Text style={styles.infoVal}>{formatAddress(student.street, student.city)}</Text>
             <Ionicons name="location-outline" size={18} color="#64748b" style={styles.infoIcon} />
           </View>
         ) : null}

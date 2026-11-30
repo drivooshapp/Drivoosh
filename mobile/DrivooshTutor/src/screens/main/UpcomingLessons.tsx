@@ -1,3 +1,4 @@
+import { formatAddress } from '../../utils/address';
 import { calendarDate, jerusalemClock, lessonDay, lessonInstant } from '../../utils/lessonTime';
 import { useFocusEffect } from '@react-navigation/native';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
@@ -188,44 +189,6 @@ export default function UpcomingLessons({ navigation }: any) {
     }
   };
 
-  const handleNavigateToApp = (address: string, app: 'waze' | 'google' | 'moovit') => {
-    if (!address) return;
-    const encodedAddress = encodeURIComponent(address);
-
-    let url = '';
-
-    switch (app) {
-      case 'waze':
-        url = `waze://?q=${encodedAddress}&navigate=yes`;
-        break;
-      case 'google':
-        url = Platform.select({
-          ios: `comgooglemaps://?daddr=${encodedAddress}&directionsmode=driving`,
-          android: `google.navigation:q=${encodedAddress}`,
-        }) || `https://maps.google.com/?daddr=${encodedAddress}`;
-        break;
-      case 'moovit':
-        url = `moovit://directions?dest_name=${encodedAddress}`;
-        break;
-    }
-
-    Linking.canOpenURL(url)
-      .then((supported) => {
-        if (supported) {
-          Linking.openURL(url);
-        } else {
-          if (app === 'waze') {
-            Linking.openURL(`https://waze.com/ul?q=${encodedAddress}&navigate=yes`);
-          } else if (app === 'moovit') {
-            Alert.alert('אפליקציה לא נמצאה', 'Moovit אינה מותקנת במכשיר זה');
-          } else {
-            Linking.openURL(`https://maps.google.com/?daddr=${encodedAddress}`);
-          }
-        }
-      })
-      .catch((err) => console.error('An error occurred', err));
-  };
-
   const getDynamicDayTitle = () => {
     if (!selectedDay) return '';
     if (selectedDay.isToday) return 'היום';
@@ -283,7 +246,7 @@ export default function UpcomingLessons({ navigation }: any) {
 
           <View style={styles.compactLocationRow}>
             <Ionicons name="location" size={13} color="#9CA3AF" style={{ marginLeft: 4 }} />
-            <Text style={styles.compactLocationText} numberOfLines={1}>{item.pickupLocation}</Text>
+            <Text style={styles.compactLocationText} numberOfLines={1}>{formatAddress(item.pickupLocation) || 'טרם עודכן'}</Text>
           </View>
         </View>
 
@@ -381,7 +344,6 @@ export default function UpcomingLessons({ navigation }: any) {
         actionLoading={actionLoading}
         onApproveLesson={handleApproveLesson}
         onRefreshData={fetchSchedule}
-        onNavigateToApp={handleNavigateToApp}
         onOpenProgress={() => {
           setModalVisible(false);
           if (navigation && selectedBooking) {

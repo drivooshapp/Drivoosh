@@ -1,3 +1,4 @@
+import { formatAddress } from '../utils/address';
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -80,6 +81,10 @@ export default function LessonReviewModal({ visible, lesson, onClose }: LessonRe
                 {lesson.startTime?.slice(0, 5)} - {lesson.endTime?.slice(0, 5)}  •  {formatDate(lesson.lessonDate)}
               </Text>
             </View>
+
+            {!!formatAddress(lesson.pickupLocation) && (
+              <Text style={styles.modalDateText}>מיקום איסוף: {formatAddress(lesson.pickupLocation)}</Text>
+            )}
 
             <View style={styles.divider} />
 

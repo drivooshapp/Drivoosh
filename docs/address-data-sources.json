@@ -1,0 +1,25 @@
+{
+  "downloaded": "2026-11-30",
+  "publisher": "Population and Immigration Authority",
+  "terms": "https://data.gov.il/he/terms-of-use",
+  "sources": [
+    {
+      "dataset": "https://data.gov.il/he/datasets/population_authority/citiesandsettelments",
+      "csv": "https://data.gov.il/dataset/3fc54b81-25b3-4ac7-87db-248c3e1602de/resource/8f714b6f-c35c-4b40-a0e7-547b675eee0e/download/8f714b6f-c35c-4b40-a0e7-547b675eee0e__2026_11_08_03_30_4_367.csv",
+      "lastModified": "2026-11-08T01:30:24.627896",
+      "catalogLicense": "Other (Open)"
+    },
+    {
+      "dataset": "https://data.gov.il/he/datasets/population_authority/321",
+      "csv": "https://data.gov.il/dataset/d2581732-eca4-4988-b986-df8e791a1d60/resource/9ad3862c-8391-4b2f-84a4-2d4c68625f4b/download/9ad3862c-8391-4b2f-84a4-2d4c68625f4b__2026_11_01_03_30_4_709.csv",
+      "lastModified": "2026-11-01T01:30:34.891058",
+      "catalogLicense": null
+    },
+    {
+      "dataset": "https://data.gov.il/he/datasets/population_authority/israel-streets-synom",
+      "csv": "https://data.gov.il/dataset/785ad9fb-6da6-426d-b5ea-b8e36febbc8a/resource/bf185c7f-1a4e-4662-88c5-fa118a244bda/download/bf185c7f-1a4e-4662-88c5-fa118a244bda__2026_11_01_03_30_4_756.csv",
+      "lastModified": "2026-11-01T01:30:40.642627",
+      "catalogLicense": null
+    }
+  ]
+}

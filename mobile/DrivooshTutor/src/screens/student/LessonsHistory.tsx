@@ -1,3 +1,4 @@
+import { formatAddress } from '../../utils/address';
 import { calendarDate, lessonDay } from '../../utils/lessonTime';
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, StatusBar, Platform } from 'react-native';
@@ -88,9 +89,9 @@ export default function LessonsHistory({ route, navigation }: any) {
                   <Text style={styles.timeText}>
                     {item.startTime?.slice(0, 5)} - {item.endTime?.slice(0, 5)}
                   </Text>
-                  {item.pickupLocation ? (
+                  {formatAddress(item.pickupLocation) ? (
                     <Text style={styles.locationText} numberOfLines={1}>
-                      מיקום: {item.pickupLocation}
+                      מיקום: {formatAddress(item.pickupLocation)}
                     </Text>
                   ) : null}
                 </View>
