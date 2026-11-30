@@ -85,7 +85,6 @@ export default function UpcomingLessons({ navigation }: any) {
       console.error('Error fetching schedule:', error);
     } finally {
       setLoading(false);
-      setRefreshing(false);
     }
   }, []);
 
@@ -114,9 +113,13 @@ export default function UpcomingLessons({ navigation }: any) {
     setDayBookings(filtered);
   }, [selectedDay, allBookings, activeFilter]);
 
-  const handleRefresh = () => {
+  const handleRefresh = async () => {
     setRefreshing(true);
-    fetchSchedule();
+    try {
+      await fetchSchedule();
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   useEffect(() => {
