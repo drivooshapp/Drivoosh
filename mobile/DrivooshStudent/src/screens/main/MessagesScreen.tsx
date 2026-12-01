@@ -1,7 +1,8 @@
 import apiClient from '@/src/api/apiClient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Platform, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import React, { useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, FlatList, Platform, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 interface TutorNote {
   id: string;
@@ -11,12 +12,18 @@ interface TutorNote {
   updatedAt: string;
 }
 
-export default function StudentMessagesScreen() {
+type Notice = { id: string; bookingId: string; content: string; title: string; status: 'pending' | 'resolved'; createdAt: string };
+
+export default function StudentMessagesScreen({ navigation }: any) {
+  const noticeRequest = useRef(0);
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const unread = notices.filter(notice => notice.status === 'pending').length;
+  const [noticeError, setNoticeError] = useState(false);
   const [notes, setNotes] = useState<TutorNote[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
-  const fetchNotes = async () => {
+  const fetchNotes = useCallback(async () => {
     try {
       const res = await apiClient.get<TutorNote[]>(`/tutorNote/allNotes`);
       setNotes(res.data);
@@ -24,17 +31,49 @@ export default function StudentMessagesScreen() {
       console.error("Error fetching student notes:", err);
     } finally {
       setLoading(false);
-      setRefreshing(false);
-    }
-  };
 
-  useEffect(() => {
-    fetchNotes();
+    }
   }, []);
 
-  const onRefresh = () => {
+  const fetchNotices = useCallback(async () => {
+    const request = ++noticeRequest.current;
+    try {
+      const { data } = await apiClient.get('/notification/student');
+      if (request !== noticeRequest.current) return;
+      setNotices(data.notifications);
+      setNoticeError(false);
+    } catch {
+      if (request === noticeRequest.current) setNoticeError(true);
+    }
+  }, []);
+
+  useFocusEffect(useCallback(() => {
+    void fetchNotes();
+    void fetchNotices();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        void fetchNotes();
+        void fetchNotices();
+      }
+    });
+    return () => subscription.remove();
+  }, [fetchNotes, fetchNotices]));
+
+  const onRefresh = async () => {
     setRefreshing(true);
-    fetchNotes();
+    try { await Promise.all([fetchNotes(), fetchNotices()]); }
+    finally { setRefreshing(false); }
+  };
+
+  const openNotice = async (notice: Notice) => {
+    if (notice.status === 'pending') {
+      noticeRequest.current++;
+      try {
+        await apiClient.put(`/notification/student/${notice.id}/read`);
+        setNotices(current => current.map(item => item.id === notice.id ? { ...item, status: 'resolved' } : item));
+      } catch { setNoticeError(true); }
+    }
+    navigation.navigate('History', { cancelledBookingId: notice.bookingId });
   };
 
   return (
@@ -57,7 +96,17 @@ export default function StudentMessagesScreen() {
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#019cbb"]} tintColor="#019cbb" />
           }
-          ListEmptyComponent={
+          ListHeaderComponent={<>
+            {!!unread && <Text style={styles.headerSubtitle}>{unread} התראות אישיות חדשות</Text>}
+            {noticeError && <Text style={styles.headerSubtitle}>טעינת ההתראות נכשלה. משכו לרענון.</Text>}
+            {notices.map(notice => (
+              <TouchableOpacity key={notice.id} style={styles.card} onPress={() => openNotice(notice)}>
+                <Text style={styles.cardText}>{notice.status === 'pending' ? '● ' : ''}{notice.title}</Text>
+                <Text style={styles.cardText}>{notice.content}</Text>
+              </TouchableOpacity>
+            ))}
+          </>}
+          ListEmptyComponent={notices.length ? null :
             <View style={styles.emptyContainer}>
               <MaterialCommunityIcons name="bell-outline" size={60} color="#94A3B8" />
               <Text style={styles.emptyTitle}>אין עדכונים חדשים</Text>

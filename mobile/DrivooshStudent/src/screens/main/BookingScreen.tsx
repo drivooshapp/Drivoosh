@@ -6,13 +6,19 @@ import apiClient from '@/src/api/apiClient';
 import LoadingScreen from '@/src/components/LoadingScreen';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { Calendar } from 'react-native-calendars';
+import { ActivityIndicator, Alert, AppState, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Calendar, type DateData } from 'react-native-calendars';
 
 
 export default function NewBookingScreen({ navigation }: any) {
+    const focused = useIsFocused();
+    const [dates, setDates] = useState<{ date: string; available: boolean }[] | null>(null);
+    const [refreshKey, setRefreshKey] = useState(0);
+    const [availabilityError, setAvailabilityError] = useState('');
+    const dateRequests = useRef(0);
+    const slotRequests = useRef(0);
     const [token, setToken] = useState('');
     const [currentUserId, setCurrentUserId] = useState('');
     const [tutorId, setTutorId] = useState('');
@@ -21,6 +27,11 @@ export default function NewBookingScreen({ navigation }: any) {
     const [showCalendar, setShowCalendar] = useState(false);
     const [lessonDate, setLessonDate] = useState('');
     const [startTime, setStartTime] = useState('');
+    const selectedTime = useRef('');
+    const chooseTime = (value: string) => {
+        selectedTime.current = value;
+        setStartTime(value);
+    };
     const [homeAddress, setHomeAddress] = useState('');
     const [pickupChoice, setPickupChoice] = useState<PickupMode | null>(null);
     const [otherAddress, setOtherAddress] = useState(emptyAddress);
@@ -34,49 +45,43 @@ export default function NewBookingScreen({ navigation }: any) {
 
     const getTextColor = (value: string) => (value ? '#333' : '#999');
 
-    useFocusEffect(
-        useCallback(() => {
-            const initializeData = async () => {
-                setLoading(true);
-                try {
-                    const savedToken = await getSessionToken();
-                    const savedId = await AsyncStorage.getItem('currentUserId');
-
-                    if (savedToken && savedId) {
-                        setToken(savedToken);
-                        setCurrentUserId(savedId);
-
-                        const success = await fetchProfile();
-
-                        if (!success) {
-                            setLoading(false);
-                            return;
-                        }
-                    } else {
-                        Alert.alert("שגיאה", "שגיאה בטעינת הנתונים. נסה להתחבר שוב");
-                        setLoading(false);
-                        return;
-                    }
-
-                    setLoading(false);
-                } catch (err) {
-                    console.error(err);
-                    setLoading(false);
+    useFocusEffect(useCallback(() => {
+        let active = true;
+        setLoading(true);
+        setDates(null);
+        setRefreshKey(key => key + 1);
+        const initializeData = async () => {
+            try {
+                const savedToken = await getSessionToken();
+                const savedId = await AsyncStorage.getItem('currentUserId');
+                if (!active) return;
+                if (!savedToken || !savedId) {
+                    setTutorId('');
+                    Alert.alert('שגיאה', 'לא ניתן לטעון את החשבון. התחברו שוב.');
+                    return;
                 }
-            };
-            initializeData();
+                setToken(savedToken);
+                setCurrentUserId(savedId);
+                await fetchProfile(() => active);
+            } catch {
+                if (active) setTutorId('');
+            } finally {
+                if (active) setLoading(false);
+            }
+        };
+        void initializeData();
+        return () => { active = false; };
+    }, []));
 
-            return () => { };
-        }, [])
-    );
-
-    const fetchProfile = async () => {
+    const fetchProfile = async (isActive: () => boolean) => {
         try {
             const response = await apiClient.get('/student/myProfile');
+            if (!isActive()) return;
             const tutor = response.data?.chosenTutor?.id;
             setLessonDuration(response.data?.chosenTutor?.lessonDuration);
 
             if (!tutor) {
+                setTutorId('');
                 Alert.alert(
                     "אין מורה משויך",
                     "כדי לקבוע שיעור עליך לבחור מורה תחילה.",
@@ -98,6 +103,8 @@ export default function NewBookingScreen({ navigation }: any) {
             return true;
 
         } catch (error) {
+            if (!isActive()) return;
+            setTutorId('');
             console.error("שגיאה בטעינת הפרופיל:", error);
             Alert.alert("שגיאה", "בעיה בטעינת הפרופיל");
             navigation.navigate('History');
@@ -105,63 +112,66 @@ export default function NewBookingScreen({ navigation }: any) {
         }
     };
 
+    useFocusEffect(useCallback(() => {
+        const subscription = AppState.addEventListener('change', state => {
+            if (state === 'active') setRefreshKey(key => key + 1);
+        });
+        return () => subscription.remove();
+    }, []));
+
     useEffect(() => {
-        if (!tutorId || lessonDate.length !== 10) return;
-
-        const timeout = setTimeout(() => {
-            fetchAvailableSlots(tutorId, lessonDate);
-        }, 400);
-
-        return () => clearTimeout(timeout);
-    }, [tutorId, lessonDate]);
-
-    const requestIdRef = useRef(0);
-
-    const fetchAvailableSlots = async (id: string, date: string) => {
-        if (!id || date.length !== 10) return;
-
-        const requestId = ++requestIdRef.current;
-
-        setFetchingSlots(true);
-
-        try {
-            let dateParam = date;
-
-            if (date.includes('/')) {
-                const [day, month, year] = date.split('/');
-                dateParam = `${year}-${month}-${day}`;
-            }
-
-            const response = await apiClient.get(
-                `/booking/tutor/${id}/availableSlots?date=${dateParam}`
-            );
-
-            if (requestId !== requestIdRef.current) return;
-
-            const slots = Array.isArray(response.data)
-                ? response.data
-                : response.data?.slots || [];
-
-            setAvailableSlots(slots);
-
-        } catch (error) {
-            if (requestId !== requestIdRef.current) return;
-
-            console.error("Error fetching slots:", error);
-            setAvailableSlots([]);
-            Alert.alert("שגיאה", "לא ניתן לטעון שעות פנויות");
-
-        } finally {
-            if (requestId === requestIdRef.current) {
-                setFetchingSlots(false);
-            }
-        }
-    };
-
-    const minDateStr = jerusalemClock().date;
-    const maxDateStr = lessonDay(calendarDate(minDateStr, 6));
+        if (!focused || !tutorId) return;
+        const request = ++dateRequests.current;
+        setDates(null);
+        setAvailabilityError('');
+        apiClient.get(`/booking/tutor/${tutorId}/availableDates`).then(({ data }) => {
+            if (request === dateRequests.current) setDates(data.days);
+        }).catch(() => {
+            if (request === dateRequests.current) setAvailabilityError('לא ניתן לטעון תאריכים זמינים. נסו שוב.');
+        });
+        return () => { dateRequests.current++; };
+    }, [focused, tutorId, refreshKey]);
 
     const selectedDateFormatted = lessonDate.split('/').reverse().join('-');
+    const dateAvailable = !!dates?.some(day => day.date === selectedDateFormatted && day.available);
+    const minDateStr = dates?.[0]?.date ?? jerusalemClock().date;
+    const maxDateStr = dates?.[dates.length - 1]?.date ?? minDateStr;
+
+    useEffect(() => {
+        setAvailableSlots([]);
+        setFetchingSlots(false);
+        if (!focused || !tutorId || lessonDate.length !== 10 || !dates) return;
+        if (!dateAvailable) {
+            setLessonDate('');
+            chooseTime('');
+            setAvailabilityError('התאריך שנבחר אינו זמין. בחרו תאריך אחר.');
+            return;
+        }
+        const request = ++slotRequests.current;
+        setFetchingSlots(true);
+        apiClient.get<string[]>(`/booking/tutor/${tutorId}/availableSlots`, { params: { date: selectedDateFormatted } })
+            .then(({ data }) => {
+                if (request !== slotRequests.current) return;
+                const slots = Array.isArray(data) ? data : [];
+                setAvailableSlots(slots);
+                if (selectedTime.current && !slots.includes(selectedTime.current.padStart(5, '0'))) {
+                    chooseTime('');
+                    setAvailabilityError('השעה שנבחרה כבר אינה זמינה. בחרו שעה אחרת.');
+                } else {
+                    setAvailabilityError('');
+                }
+                if (!slots.length) setAvailabilityError('אין שעות פנויות בתאריך שנבחר.');
+            })
+            .catch(() => {
+                if (request !== slotRequests.current) return;
+                chooseTime('');
+                setAvailabilityError('לא ניתן לטעון שעות פנויות. נסו שוב.');
+            })
+            .finally(() => {
+                if (request === slotRequests.current) setFetchingSlots(false);
+            });
+        return () => { slotRequests.current++; };
+    }, [focused, tutorId, lessonDate, selectedDateFormatted, dateAvailable, dates]);
 
     const validateAndSetDate = (dateStr: string) => {
         const parts = dateStr.split('/');
@@ -178,7 +188,7 @@ export default function NewBookingScreen({ navigation }: any) {
             return;
         }
 
-        if (date < minDateStr || date > maxDateStr) {
+        if (dates && (date < minDateStr || date > maxDateStr)) {
             Alert.alert('טווח לא חוקי', 'ניתן להזמין שיעור רק לשבוע הקרוב');
             setLessonDate('');
             setAvailableSlots([]);
@@ -198,6 +208,7 @@ export default function NewBookingScreen({ navigation }: any) {
             formatted = `${cleaned.slice(0, 2)}/${cleaned.slice(2, 4)}/${cleaned.slice(4, 8)}`;
         }
 
+        chooseTime('');
         setLessonDate(formatted);
 
         if (cleaned.length === 8) {
@@ -213,7 +224,7 @@ export default function NewBookingScreen({ navigation }: any) {
         const mins = parseInt(cleaned.slice(2, 4));
         if (hours > 23) formatted = '23' + (formatted.length > 2 ? formatted.slice(2) : '');
         if (mins > 59) formatted = formatted.slice(0, 3) + '59';
-        setStartTime(formatted);
+        chooseTime(formatted);
     };
 
     const handleBooking = async () => {
@@ -227,17 +238,12 @@ export default function NewBookingScreen({ navigation }: any) {
             return;
         }
 
-        const normalizeTime = (time: string) => time.padStart(5, '0');
-
-        if (availableSlots.length > 0) {
-            const normalizedStart = normalizeTime(startTime);
-            const normalizedAvailable = availableSlots.map(s => normalizeTime(s));
-
-            if (!normalizedAvailable.includes(normalizedStart)) {
-                Alert.alert("שעה לא חוקית", "השעה אינה פנויה ברשימה המעודכנת");
-                return;
-            }
+        if (!dateAvailable || fetchingSlots || !availableSlots.includes(startTime.padStart(5, '0'))) {
+            Alert.alert('המועד אינו זמין', 'בחרו תאריך ושעה מרשימת הזמנים הפנויים.');
+            return;
         }
+
+        const normalizeTime = (time: string) => time.padStart(5, '0');
 
         const [d, m, y] = lessonDate.split('/');
         const formattedDateForServer = `${y}-${m}-${d}`;
@@ -267,7 +273,7 @@ export default function NewBookingScreen({ navigation }: any) {
                 Alert.alert("בוצע", "הבקשה נשלחה לאישור המורה");
 
                 setLessonDate('');
-                setStartTime('');
+                chooseTime('');
                 setPickupChoice(null);
                 setOtherAddress(emptyAddress);
                 setFreeLocation('');
@@ -277,7 +283,11 @@ export default function NewBookingScreen({ navigation }: any) {
                 navigation.goBack();
             }
         } catch (error: any) {
-            if (error.response) {
+            if (error.response?.status === 409) {
+                chooseTime('');
+                setRefreshKey(key => key + 1);
+                Alert.alert('המועד אינו זמין', 'הזמינות השתנתה. בחרו מועד חדש.');
+            } else if (error.response) {
                 const serverMessage = error.response.data?.message || "שגיאה בלוגיקת השרת";
                 const serverDetails = error.response.data?.details || "";
 
@@ -299,6 +309,9 @@ export default function NewBookingScreen({ navigation }: any) {
             <Text style={styles.title}>שנתאם שיעור חדש?</Text>
 
             <Text style={styles.label}>תאריך השיעור</Text>
+            {!!availabilityError && <TouchableOpacity onPress={() => setRefreshKey(key => key + 1)}>
+                <Text style={styles.label}>{availabilityError}</Text>
+            </TouchableOpacity>}
             <View style={styles.inputWrapper}>
                 <TextInput
                     style={[styles.input, { color: getTextColor(lessonDate) }]}
@@ -308,7 +321,7 @@ export default function NewBookingScreen({ navigation }: any) {
                     keyboardType="numeric"
                     maxLength={10}
                 />
-                <TouchableOpacity onPress={() => setShowCalendar(true)}>
+                <TouchableOpacity onPress={() => { setShowCalendar(true); setRefreshKey(key => key + 1); }}>
                     <Ionicons name="calendar-outline" style={styles.inputIcon} />
                 </TouchableOpacity>
             </View>
@@ -332,7 +345,7 @@ export default function NewBookingScreen({ navigation }: any) {
                                 <TouchableOpacity
                                     key={slot}
                                     style={[styles.timeTag, startTime === slot && styles.timeTagSelected]}
-                                    onPress={() => setStartTime(slot)}
+                                    onPress={() => chooseTime(slot)}
                                 >
                                     <Text style={[styles.timeTagText, startTime === slot && styles.timeTagTextSelected]}>
                                         {slot}
@@ -424,35 +437,30 @@ export default function NewBookingScreen({ navigation }: any) {
                 {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitText}>קבע שיעור</Text>}
             </TouchableOpacity>
 
-            <Modal visible={showCalendar} transparent animationType="fade">
+            <Modal visible={showCalendar} transparent animationType="fade" onRequestClose={() => setShowCalendar(false)}>
                 <View style={styles.modalOverlay}>
                     <View style={styles.calendarContainer}>
-                        <Calendar
+                        {dates ? <Calendar
                             minDate={minDateStr}
                             maxDate={maxDateStr}
-
-                            onDayPress={(day: any) => {
-                                const formattedDate = day.dateString.split('-').reverse().join('/');
-                                setLessonDate(formattedDate);
+                            disableAllTouchEventsForDisabledDays
+                            onDayPress={(day: DateData) => {
+                                if (!dates.some(value => value.date === day.dateString && value.available)) return;
+                                chooseTime('');
+                                setLessonDate(day.dateString.split('-').reverse().join('/'));
                                 setShowCalendar(false);
                             }}
-
-                            markedDates={{
-                                [selectedDateFormatted]: {
-                                    selected: true,
-                                    selectedColor: '#00C2E8',
-                                    disableTouchEvent: false,
-                                }
-                            }}
-
-                            theme={{
-                                todayTextColor: '#00C2E8',
-                                arrowColor: '#00C2E8',
-                                textDisabledColor: '#d9e1e8',
-                                selectedDayBackgroundColor: '#00C2E8',
-                                selectedDayTextColor: '#ffffff',
-                            }}
-                        />
+                            markedDates={Object.fromEntries(dates.map(day => [day.date, {
+                                disabled: !day.available, disableTouchEvent: !day.available,
+                                selected: day.available && day.date === selectedDateFormatted,
+                                selectedColor: '#00C2E8',
+                            }]))}
+                            theme={{ todayTextColor: '#00C2E8', arrowColor: '#00C2E8', textDisabledColor: '#94a3b8' }}
+                        /> : availabilityError ? (
+                            <TouchableOpacity onPress={() => setRefreshKey(key => key + 1)}>
+                                <Text style={styles.label}>לא ניתן לטעון זמינות. נסו שוב.</Text>
+                            </TouchableOpacity>
+                        ) : <ActivityIndicator color="#00C2E8" />}
 
                         <TouchableOpacity
                             style={styles.closeButton}

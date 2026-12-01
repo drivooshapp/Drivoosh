@@ -134,7 +134,7 @@ export default function AllHistoryScreen({ navigation }: any) {
             <Text style={styles.priceText}>₪{parseInt(item.priceAtBooking)}</Text>
             <View style={[styles.statusBadge, isPaid ? styles.badgeCompleted : styles.badgeCancelled]}>
               <Text style={[styles.statusText, isPaid ? styles.textCompleted : styles.textCancelled]}>
-                {isPaid ? 'שולם' : 'לא שולם'}
+                {item.status === 'cancelled' ? 'בוטל' : isPaid ? 'שולם' : 'לא שולם'}
               </Text>
             </View>
           </View>

@@ -12,7 +12,7 @@ interface TutorNote {
   updatedAt: string;
 }
 
-export default function MessagesScreen({ navigation }: any) {
+export default function MessagesScreen({ navigation, route }: any) {
   const [notes, setNotes] = useState<TutorNote[]>([]);
   const [newNoteText, setNewNoteText] = useState<string>('');
   const [error, setError] = useState<string>('');
@@ -28,6 +28,13 @@ export default function MessagesScreen({ navigation }: any) {
   };
 
   useEffect(() => { fetchNotes(); }, []);
+
+  const draft = route.params?.draft;
+  useEffect(() => {
+    if (typeof draft !== 'string' || !draft) return;
+    setNewNoteText(draft);
+    navigation.setParams({ draft: undefined });
+  }, [draft, navigation]);
 
   const handleAddNote = async () => {
     setError('');

@@ -17,6 +17,7 @@ const Tutor = sequelize.define('Tutor', {
     carModel: { type: DataTypes.STRING, allowNull: true },
     pricePerLesson: { type: DataTypes.INTEGER, allowNull: true },
     lessonDuration: { type: DataTypes.INTEGER, defaultValue: 45, allowNull: true },
+    workingDays: { type: DataTypes.ARRAY(DataTypes.INTEGER), allowNull: false, defaultValue: [0, 1, 2, 3, 4, 5, 6] },
     workStartHour: { type: DataTypes.STRING, defaultValue: "08:00", allowNull: true },
     workEndHour: { type: DataTypes.STRING, defaultValue: "20:00", allowNull: true },
     BufferTime: { type: DataTypes.INTEGER, defaultValue: 15, allowNull: true },

@@ -327,10 +327,11 @@ const changeTutor = async (req, res, nextTutorId) => {
             const student = await User.findByPk(req.user.id, { transaction, lock: transaction.LOCK.UPDATE });
             if (!student || student.accountDeletedAt) return { status: 404, message: 'התלמיד לא נמצא' };
             if (student.myTutor === nextTutorId) return { status: 200, message: 'השיוך כבר מעודכן' };
-            if (nextTutorId && !await findActiveTutor(nextTutorId, transaction)) {
-                return { status: 404, message: 'המורה לא נמצא' };
-            }
             const tutorId = student.myTutor;
+            for (const id of [tutorId, nextTutorId].filter(Boolean).sort()) {
+                const active = await findActiveTutor(id, transaction);
+                if (!active && id === nextTutorId) return { status: 404, message: 'המורה לא נמצא' };
+            }
             if (tutorId) {
                 const validation = await validateStudentCanDisconnectOrSwitchTutor(student.id, tutorId, transaction);
                 if (!validation.allowed) return validation;
