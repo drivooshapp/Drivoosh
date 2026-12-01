@@ -7,6 +7,7 @@ import StudentFormHeader from '../models/goalForm/StudentFormHeader.js';
 import StudentGoalProgress from '../models/goalForm/StudentGoalProgress.js';
 import LessonGoal from '../models/goalForm/LessonGoal.js';
 import Notification from './Notification.js';
+import './TutorDateException.js';
 
 
 User.hasOne(Tutor, { foreignKey: 'userId', as: 'tutorProfile', onDelete: 'CASCADE' });

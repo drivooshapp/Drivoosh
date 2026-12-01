@@ -25,6 +25,9 @@ await sequelize.query('SELECT "sessionVersion", "resetPasswordAttempts", "accoun
 await sequelize.query('SELECT "bookingId" FROM lesson_practices LIMIT 0');
 await sequelize.query('SELECT count FROM password_reset_limits LIMIT 0');
 await sequelize.query('SELECT subject FROM google_identities LIMIT 0');
+await sequelize.query('SELECT "workingDays" FROM "Tutors" LIMIT 0');
+await sequelize.query('SELECT "tutorId", date FROM tutor_date_exceptions LIMIT 0');
+await sequelize.query('SELECT "bookingId", title FROM "Notifications" LIMIT 0');
 app.get('/health', (_req, res) => res.sendStatus(200));
 
 // access permissions

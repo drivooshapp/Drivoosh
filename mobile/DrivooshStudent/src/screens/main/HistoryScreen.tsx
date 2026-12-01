@@ -34,7 +34,7 @@ interface GoalProgress {
   };
 }
 
-export default function HistoryScreen({ navigation }: any) {
+export default function HistoryScreen({ navigation, route }: any) {
   const [history, setHistory] = useState<Lesson[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalVisible, setModalVisible] = useState(false);
@@ -48,9 +48,10 @@ export default function HistoryScreen({ navigation }: any) {
       setLoading(true);
       const response = await apiClient.get('/booking/myHistory');
       const bookings: Lesson[] = response.data || [];
-      const past = bookings.filter(booking => booking.status === 'completed');
+      const past = bookings.filter(booking => ['completed', 'cancelled'].includes(booking.status));
       past.sort((a, b) => new Date(b.lessonDate).getTime() - new Date(a.lessonDate).getTime());
-      setHistory(past);
+      const target = route.params?.cancelledBookingId;
+      setHistory(target ? past.sort((a, b) => Number(b.id === target) - Number(a.id === target)) : past);
     } catch (error) {
       console.error('שגיאה בטעינת היסטוריה', error);
       setHistory([]);
@@ -74,7 +75,7 @@ export default function HistoryScreen({ navigation }: any) {
 
   useFocusEffect(useCallback(() => {
     fetchHistory();
-  }, []));
+  }, [route.params?.cancelledBookingId]));
 
   const handleLessonPress = (lesson: Lesson) => {
     setSelectedLesson(lesson);
@@ -102,8 +103,8 @@ export default function HistoryScreen({ navigation }: any) {
           <Ionicons name="chevron-back-outline" size={24} color="#333" />
         </TouchableOpacity>
         <View style={styles.headerTitleContainer}>
-          <Text style={styles.headerTitle}>שיעורים שבוצעו</Text>
-          <Text style={styles.countText}>{history.length}</Text>
+          <Text style={styles.headerTitle}>היסטוריית שיעורים</Text>
+          <Text style={styles.countText}>{history.filter(item => item.status === 'completed').length} בוצעו</Text>
         </View>
       </View>
       {history.length > 0 ? (
@@ -114,11 +115,16 @@ export default function HistoryScreen({ navigation }: any) {
           renderItem={({ item }) => (
             <TouchableOpacity
               style={styles.historyCard}
+              disabled={item.status === 'cancelled'}
               onPress={() => handleLessonPress(item)}
               activeOpacity={0.7}
             >
               <View style={styles.cardTopRow}>
-                <View style={styles.statusBadge}><Text style={styles.statusText}>בוצע</Text></View>
+                <View style={styles.statusBadge}>
+                  <Text style={[styles.statusText, item.status === 'cancelled' && { color: '#b91c1c' }]}>
+                    {item.status === 'cancelled' ? 'בוטל' : 'בוצע'}
+                  </Text>
+                </View>
                 <Text style={styles.dateText}>{formatDate(item.lessonDate)}</Text>
               </View>
               <View style={styles.cardMainRow}>
@@ -131,12 +137,12 @@ export default function HistoryScreen({ navigation }: any) {
                 {renderAvatar(item.tutor?.user)}
               </View>
 
-              <View style={styles.detailsRow}>
+              {item.status === 'completed' && <View style={styles.detailsRow}>
                 <View style={styles.moreDetails}>
                   <Ionicons name="information-circle-outline" size={22} color="#00A8B5" style={{ marginLeft: 6, marginTop: 2 }} />
                   <Text style={styles.detailsLink}>סיכום שיעור</Text>
                 </View>
-              </View>
+              </View>}
             </TouchableOpacity>
           )}
         />

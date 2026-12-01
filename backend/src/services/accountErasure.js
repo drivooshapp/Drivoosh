@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Op } from 'sequelize';
 import { User, Tutor, Booking, Review, Notification, TutorNote, StudentGoalProgress, StudentFormHeader } from '../models/index.js';
+import TutorDateException from '../models/TutorDateException.js';
 import LessonPractice from '../models/LessonPractice.js';
 
 export async function eraseAccount(userId) {
@@ -46,6 +47,7 @@ export async function eraseAccount(userId) {
                 });
 
                 if (tutor) {
+                    await TutorDateException.destroy({ where: { tutorId: tutor.id }, transaction });
                     await User.update({
                         myTutor: null,
                         studentFields: User.sequelize.literal(`CASE WHEN jsonb_typeof("studentFields"::jsonb) = 'object' THEN ("studentFields"::jsonb - ARRAY['tutorSelectedAt','externalLessonsProofUrl','externalLessonsProofTutorId','isExternalLessonsVerified'])::json ELSE NULL END`)
@@ -64,7 +66,7 @@ export async function eraseAccount(userId) {
                     }, { where: { tutorId: tutor.id }, transaction });
                     await TutorNote.destroy({ where: { tutorId: tutor.id }, transaction });
                     await tutor.update({
-                        carModel: null, pricePerLesson: null, lessonDuration: null, workStartHour: null,
+                        workingDays: [], carModel: null, pricePerLesson: null, lessonDuration: null, workStartHour: null,
                         workEndHour: null, BufferTime: null, experienceYears: null, bio: null, NotesForStudents: null
                     }, { transaction });
                 }

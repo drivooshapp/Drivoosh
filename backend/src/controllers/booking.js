@@ -1,6 +1,7 @@
+import { bookingDates, dateAllowed, dateExceptions, validDate } from '../utils/tutorAvailability.js';
 import { findActiveTutor } from '../utils/activeTutor.js';
 import LessonPractice from '../models/LessonPractice.js';
-import { calendarDate, jerusalemClock, lessonInstant, lessonDay } from '../utils/lessonTime.js';
+import { calendarDate, jerusalemClock, lessonInstant } from '../utils/lessonTime.js';
 import { Booking, Tutor, User, StudentGoalProgress, LessonGoal } from '../models/index.js';
 import { Op } from 'sequelize';
 
@@ -12,11 +13,8 @@ const minutes = time => {
 };
 const timeAt = value => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
 
-const availableSlots = (tutor, date, bookings, now) => {
-    const today = jerusalemClock(now).date;
-    const day = calendarDate(date);
-    if (!Number.isFinite(day.getTime()) || lessonDay(day) !== date ||
-        date < today || date > lessonDay(calendarDate(today, 6))) return [];
+const availableSlots = (tutor, date, bookings, exceptions, now) => {
+    if (!dateAllowed(tutor, date, exceptions, jerusalemClock(now).date)) return [];
 
     const duration = Number(tutor.lessonDuration ?? 45);
     const buffer = Number(tutor.BufferTime ?? 15);
@@ -45,8 +43,7 @@ const bookingsOnDay = (tutorId, date, transaction) => Booking.findAll({
 export const createBooking = async (req, res) => {
     if (req.user.role !== 'student' || req.params.studentId !== req.user.id) return res.sendStatus(403);
     const { lessonDate, startTime, tutorId, pickupLocation, notes } = req.body;
-    if (typeof lessonDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lessonDate) ||
-        !Number.isFinite(calendarDate(lessonDate).getTime()) || lessonDay(calendarDate(lessonDate)) !== lessonDate ||
+    if (!validDate(lessonDate) ||
         typeof tutorId !== 'string' || typeof startTime !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(startTime) ||
         typeof pickupLocation !== 'string' || !pickupLocation.trim() || pickupLocation.length > 255 ||
         (notes !== undefined && (typeof notes !== 'string' || notes.length > 2000))) return res.sendStatus(400);
@@ -62,7 +59,8 @@ export const createBooking = async (req, res) => {
             const previous = bookings.find(booking => booking.studentId === student.id &&
                 booking.startTime.slice(0, 5) === startTime && ['pending', 'confirmed'].includes(booking.status));
             if (previous) return { status: 201, message: 'בקשת השיעור כבר נשמרה', booking: previous };
-            if (!availableSlots(tutor, lessonDate, bookings, new Date()).includes(startTime)) {
+            const exceptions = await dateExceptions(tutorId, lessonDate, lessonDate, transaction);
+            if (!availableSlots(tutor, lessonDate, bookings, exceptions, new Date()).includes(startTime)) {
                 return { status: 409, message: 'השעה שנבחרה אינה זמינה' };
             }
             const booking = await Booking.create({
@@ -84,16 +82,32 @@ export const getAvailableSlots = async (req, res) => {
     if (req.user.role !== 'student') return res.sendStatus(403);
     const { tutorId } = req.params;
     const { date } = req.query;
-    if (typeof date !== 'string' || !Number.isFinite(calendarDate(date).getTime()) ||
-        lessonDay(calendarDate(date)) !== date) return res.json([]);
+    if (!validDate(date)) return res.json([]);
     try {
-        const student = await User.findByPk(req.user.id, { attributes: ['myTutor'] });
+        const student = await User.findByPk(req.user.id, { attributes: ['myTutor', 'accountDeletedAt'] });
         if (student?.accountDeletedAt || student?.myTutor !== tutorId) return res.sendStatus(403);
         const tutor = await findActiveTutor(tutorId);
         if (!tutor) return res.sendStatus(404);
-        return res.json(availableSlots(tutor, date, await bookingsOnDay(tutorId, date), new Date()));
+        return res.json(availableSlots(tutor, date, await bookingsOnDay(tutorId, date),
+            await dateExceptions(tutorId, date, date), new Date()));
     } catch {
         return res.status(500).json({ message: 'שגיאה בחישוב שעות' });
+    }
+};
+
+export const getAvailableDates = async (req, res) => {
+    if (req.user.role !== 'student') return res.sendStatus(403);
+    const { tutorId } = req.params;
+    try {
+        const student = await User.findByPk(req.user.id, { attributes: ['myTutor', 'accountDeletedAt'] });
+        if (student?.accountDeletedAt || student?.myTutor !== tutorId) return res.sendStatus(403);
+        const tutor = await findActiveTutor(tutorId);
+        if (!tutor) return res.sendStatus(404);
+        const days = bookingDates();
+        const exceptions = await dateExceptions(tutorId, days[0], days.at(-1));
+        return res.json({ days: days.map(date => ({ date, available: dateAllowed(tutor, date, exceptions, days[0]) })) });
+    } catch {
+        return res.sendStatus(500);
     }
 };
 
@@ -238,18 +252,22 @@ export const cancelBooking = async (req, res) => {
     if (role !== 'student' && (role !== 'tutor' || !tutorId)) return res.sendStatus(403);
     const where = { id: bookingId, ...(role === 'student' ? { studentId: id } : { tutorId }) };
     try {
-        const booking = await Booking.findOne({ where });
-        if (!booking) return res.sendStatus(404);
-        if (booking.status === 'cancelled') return res.json({ success: true });
-        if (booking.status === 'completed') return res.sendStatus(409);
-        if (role === 'student' && !(lessonInstant(booking.lessonDate, booking.startTime) - Date.now() >= 86_400_000)) {
-            return res.json({ success: false, message: 'ביטול פחות מ-24 שעות לפני השיעור דורש תיאום טלפוני מול המורה' });
-        }
-        const [updated] = await Booking.update({ status: 'cancelled' }, {
-            where: { ...where, status: ['pending', 'confirmed'] }
+        const result = await Booking.sequelize.transaction(async transaction => {
+            const requested = await Booking.findOne({ where, transaction });
+            if (!requested) return { status: 404 };
+            const tutor = await findActiveTutor(requested.tutorId, transaction);
+            if (!tutor || role === 'tutor' && tutor.userId !== id) return { status: 403 };
+            const booking = await Booking.findOne({ where, transaction, lock: transaction.LOCK.UPDATE });
+            if (booking.status === 'cancelled') return { status: 200, success: true };
+            if (!['pending', 'confirmed'].includes(booking.status)) return { status: 409 };
+            if (role === 'student' && !(lessonInstant(booking.lessonDate, booking.startTime) - Date.now() >= 86_400_000)) {
+                return { status: 200, success: false, message: 'ביטול פחות מ-24 שעות לפני השיעור דורש תיאום טלפוני מול המורה' };
+            }
+            await booking.update({ status: 'cancelled' }, { transaction });
+            return { status: 200, success: true, message: 'השיעור בוטל בהצלחה' };
         });
-        if (!updated) return res.sendStatus(409);
-        return res.json({ success: true, message: 'השיעור בוטל בהצלחה' });
+        const { status, ...body } = result;
+        return res.status(status).json(body);
     } catch {
         return res.status(500).json({ message: 'שגיאה בביטול השיעור' });
     }
@@ -265,7 +283,7 @@ export const confirmBooking = async (req, res) => {
             const requested = await Booking.findOne({ where, transaction });
             if (!requested) return { status: 404, message: 'השיעור לא נמצא' };
             const student = await User.findByPk(requested.studentId, { transaction, lock: transaction.LOCK.UPDATE });
-            if (!await findActiveTutor(tutorId, transaction)) return { status: 403 };
+            if ((await findActiveTutor(tutorId, transaction))?.userId !== req.user.id) return { status: 403 };
             const booking = await Booking.findOne({ where, transaction, lock: transaction.LOCK.UPDATE });
             if (student?.accountDeletedAt || student?.myTutor !== tutorId) return { status: 403, message: 'התלמיד אינו משויך למורה' };
             if (booking?.status === 'confirmed') return { status: 200, success: true };

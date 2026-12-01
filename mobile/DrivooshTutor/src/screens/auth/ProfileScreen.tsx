@@ -1,3 +1,4 @@
+import TutorAvailability from '@/src/components/TutorAvailability';
 import GoogleAuthButton from '@/src/components/GoogleAuthButton';
 import { clearSession } from '../../api/session';
 import LoadingScreen from '@/src/components/LoadingScreen';
@@ -322,6 +323,8 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                     <InputField label="מחיר לשיעור" value={profile.pricePerLesson ? `₪${profile.pricePerLesson}` : 'טרם עודכן'} />
                     <InputField label="משך שיעור" value={profile.lessonDuration ? `${profile.lessonDuration} דקות` : '45 דקות'} />
                     <InputField label="שעות עבודה" value={`${profile.workStartHour || '08:00'} - ${profile.workEndHour || '20:00'}`} />
+                    <TutorAvailability hours={`${profile.workStartHour || '08:00'} - ${profile.workEndHour || '20:00'}`}
+                        openMessages={draft => navigation.navigate('Messagges', { draft })} />
                     <InputField label="מרווח בין שיעורים" value={profile.BufferTime || '15'} />
                     <InputField label="אודות" value={profile.bio || 'אין פירוט'} />
                 </View>
