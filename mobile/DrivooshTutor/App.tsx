@@ -373,7 +373,9 @@ export default function App() {
                             <Stack.Screen name="Login">
                                 {(props) => <LoginScreen {...props} onLoginSuccess={checkLoginStatus} />}
                             </Stack.Screen>
-                            <Stack.Screen name="Signup" component={SignupScreen} />
+                            <Stack.Screen name="Signup">
+                                {() => <SignupScreen onLoginSuccess={checkLoginStatus} />}
+                            </Stack.Screen>
                             <Stack.Screen
                                 name="ResetPassword"
                                 component={ResetPasswordScreen}
