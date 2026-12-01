@@ -10,7 +10,10 @@
     "newArchEnabled": true,
     "updates": {
       "enabled": true,
-      "url": "https://u.expo.dev/dfd7582b-e4b7-4acf-bf94-b08076e9c1ee"
+      "url": "https://u.expo.dev/dfd7582b-e4b7-4acf-bf94-b08076e9c1ee",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "useEmbeddedUpdate": true
     },
     "runtimeVersion": {
       "policy": "fingerprint"

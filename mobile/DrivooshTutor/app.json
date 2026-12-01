@@ -39,6 +39,21 @@
         }
       ],
       "expo-sharing"
-    ]
+    ],
+    "updates": {
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "useEmbeddedUpdate": true,
+      "url": "https://u.expo.dev/1ba0eb38-d46d-44e6-add0-6df059bea82f"
+    },
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "1ba0eb38-d46d-44e6-add0-6df059bea82f"
+      }
+    }
   }
 }
