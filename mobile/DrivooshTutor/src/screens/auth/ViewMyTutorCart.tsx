@@ -1,4 +1,3 @@
-import { formatAddress } from '../../utils/address';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
 import { Alert, Image, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -176,7 +175,7 @@ export default function ViewMyTutorCart({ navigation }: any) {
 
                     <View style={styles.card}>
                         <View style={styles.row}>
-                            <Text style={styles.text}>{formatAddress(tutor.user?.street, tutor.user?.city)}</Text>
+                            <Text style={styles.text}>{tutor.user?.city || 'טרם עודכנה עיר'}</Text>
                             <Icon name="location-outline" />
                         </View>
 

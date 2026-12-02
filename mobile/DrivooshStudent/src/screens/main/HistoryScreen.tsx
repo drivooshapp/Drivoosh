@@ -3,7 +3,7 @@ import LoadingScreen from '@/src/components/LoadingScreen';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
-import { FlatList, Image, Modal, StatusBar, StyleSheet, Text, TouchableOpacity, View, ScrollView, ActivityIndicator } from 'react-native';
+import { Alert, FlatList, Image, Modal, StatusBar, StyleSheet, Text, TouchableOpacity, View, ScrollView, ActivityIndicator } from 'react-native';
 import apiClient from '../../api/apiClient';
 
 type UserType = {
@@ -51,6 +51,7 @@ export default function HistoryScreen({ navigation, route }: any) {
       const past = bookings.filter(booking => ['completed', 'cancelled'].includes(booking.status));
       past.sort((a, b) => new Date(b.lessonDate).getTime() - new Date(a.lessonDate).getTime());
       const target = route.params?.cancelledBookingId;
+      if (target && !past.some(lesson => lesson.id === target)) Alert.alert('היסטוריית שיעורים', 'השיעור אינו זמין עוד.');
       setHistory(target ? past.sort((a, b) => Number(b.id === target) - Number(a.id === target)) : past);
     } catch (error) {
       console.error('שגיאה בטעינת היסטוריה', error);

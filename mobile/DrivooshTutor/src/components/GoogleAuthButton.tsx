@@ -16,7 +16,7 @@ const GoogleLogo = () => (
 type Props =
     | { operation: 'login'; onLoginSuccess?: () => void | Promise<void> }
     | { operation: 'register'; onLoginSuccess?: () => void | Promise<void>; signup: { firstName: string; lastName: string; acceptedTerms: boolean } }
-    | { operation: 'link' };
+    | { operation: 'link'; onLinked?: () => void };
 
 export default function GoogleAuthButton(props: Props) {
     const [busy, setBusy] = useState(false);
@@ -37,6 +37,7 @@ export default function GoogleAuthButton(props: Props) {
             const result = await googleAuthenticate(props.operation, props.operation === 'register' ? props.signup : undefined);
             if (!result) return;
             if (props.operation === 'link') {
+                props.onLinked?.();
                 Alert.alert('Google', 'חשבון Google קושר בהצלחה.');
             } else {
                 await finishLogin(result as LoginResponse, 'tutor');

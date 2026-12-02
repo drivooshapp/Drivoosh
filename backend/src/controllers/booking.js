@@ -1,3 +1,6 @@
+import { autoCancelExpiredBookings } from '../utils/bookingUtils.js';
+import { notifyBooking, closeBookingActions, resolveBookingNotice, resolveLegacyGoalsNotices } from '../services/notificationEvents.js';
+import { NOTIFICATION_TYPES as TYPES } from '../models/Notification.js';
 import { bookingDates, dateAllowed, dateExceptions, validDate } from '../utils/tutorAvailability.js';
 import { findActiveTutor } from '../utils/activeTutor.js';
 import LessonPractice from '../models/LessonPractice.js';
@@ -69,6 +72,7 @@ export const createBooking = async (req, res) => {
                 pickupLocation: pickupLocation.trim(), notes: notes ?? '', priceAtBooking: tutor.pricePerLesson ?? 0,
                 status: 'pending'
             }, { transaction });
+            await notifyBooking(booking, TYPES.BOOKING_REQUESTED, transaction);
             return { status: 201, message: 'בקשת השיעור נשלחה למורה בהצלחה', booking };
         });
         const { status, ...body } = result;
@@ -125,6 +129,7 @@ export const getMyBookings = async (req, res) => {
                 status: { [Op.ne]: 'cancelled' }
             };
         } else {
+            await autoCancelExpiredBookings({ studentId: id, goals: false });
             whereCondition = { studentId: id };
         }
 
@@ -167,7 +172,7 @@ export const getBookingById = async (req, res) => {
                 {
                     model: User,
                     as: 'student',
-                    attributes: ['firstName', 'lastName', 'phoneNumber', 'email', 'profileImage']
+                    attributes: ['id', 'firstName', 'lastName', 'phoneNumber', 'email', 'profileImage']
                 },
                 {
                     model: Tutor,
@@ -255,6 +260,8 @@ export const cancelBooking = async (req, res) => {
         const result = await Booking.sequelize.transaction(async transaction => {
             const requested = await Booking.findOne({ where, transaction });
             if (!requested) return { status: 404 };
+            const owner = await User.findByPk(requested.studentId, { transaction, lock: transaction.LOCK.UPDATE });
+            if (!owner || owner.accountDeletedAt) return { status: 403 };
             const tutor = await findActiveTutor(requested.tutorId, transaction);
             if (!tutor || role === 'tutor' && tutor.userId !== id) return { status: 403 };
             const booking = await Booking.findOne({ where, transaction, lock: transaction.LOCK.UPDATE });
@@ -263,7 +270,14 @@ export const cancelBooking = async (req, res) => {
             if (role === 'student' && !(lessonInstant(booking.lessonDate, booking.startTime) - Date.now() >= 86_400_000)) {
                 return { status: 200, success: false, message: 'ביטול פחות מ-24 שעות לפני השיעור דורש תיאום טלפוני מול המורה' };
             }
+            const type = role === 'student' ? TYPES.STUDENT_CANCELLED
+                : booking.status === 'pending' ? TYPES.TUTOR_DECLINED : TYPES.TUTOR_CANCELLED;
             await booking.update({ status: 'cancelled' }, { transaction });
+            await closeBookingActions(booking.id, transaction);
+            if (type === TYPES.TUTOR_CANCELLED && lessonInstant(booking.lessonDate, booking.endTime) <= new Date()) {
+                await resolveLegacyGoalsNotices(booking.studentId, booking.tutorId, transaction);
+            }
+            await notifyBooking(booking, type, transaction);
             return { status: 200, success: true, message: 'השיעור בוטל בהצלחה' };
         });
         const { status, ...body } = result;
@@ -302,6 +316,8 @@ export const confirmBooking = async (req, res) => {
                 message: 'יש לעדכן מטרות עבור השיעור האחרון שהסתיים'
             };
             await booking.update({ status: 'confirmed' }, { transaction });
+            await resolveBookingNotice(booking.id, TYPES.BOOKING_REQUESTED, transaction);
+            await notifyBooking(booking, TYPES.BOOKING_CONFIRMED, transaction);
             return { status: 200, success: true, message: 'השיעור אושר בהצלחה' };
         });
         const { status, ...body } = result;

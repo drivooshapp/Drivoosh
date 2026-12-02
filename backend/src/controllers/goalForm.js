@@ -1,3 +1,4 @@
+import { resolveBookingNotice, resolveLegacyGoalsNotices } from '../services/notificationEvents.js';
 import { findActiveTutor } from '../utils/activeTutor.js';
 import LessonPractice from '../models/LessonPractice.js';
 import { lessonInstant } from '../utils/lessonTime.js';
@@ -6,7 +7,7 @@ import StudentGoalProgress from '../models/goalForm/StudentGoalProgress.js';
 import LessonGoal from '../models/goalForm/LessonGoal.js';
 import Booking from '../models/Booking.js';
 import User from '../models/User.js';
-import Notification, { NOTIFICATION_STATUS, NOTIFICATION_TYPES } from '../models/Notification.js';
+import { NOTIFICATION_TYPES } from '../models/Notification.js';
 import { officialMinistryGoals } from '../models/goalForm/officialGoals.js';
 import { buildGoalPdf } from '../services/goalPdf.js';
 import { Op } from "sequelize";
@@ -174,7 +175,7 @@ export const updateGoalProgress = async (req, res) => {
                 await target.update({ status: 'completed' }, { transaction });
             }
 
-            if (target) await resolveGoalsNotification(studentId, tutorId, transaction);
+            if (target?.status === 'completed') await resolveGoalsNotification(target.id, studentId, tutorId, transaction);
 
             return { status: 200, message: 'עודכן בהצלחה', progress };
         });
@@ -187,17 +188,9 @@ export const updateGoalProgress = async (req, res) => {
 };
 
 
-async function resolveGoalsNotification(studentId, tutorId, transaction) {
-    const pending = await Booking.findAll({
-        where: { studentId, tutorId, status: 'confirmed' }, transaction
-    });
-    const now = new Date();
-    if (!pending.some(lesson => lessonInstant(lesson.lessonDate, lesson.endTime) <= now)) {
-        await Notification.update({ status: NOTIFICATION_STATUS.RESOLVED }, {
-            where: { studentId, tutorId, type: NOTIFICATION_TYPES.STUDENT_QUIT_PENDING_GOALS,
-                status: NOTIFICATION_STATUS.PENDING }, transaction
-        });
-    }
+async function resolveGoalsNotification(bookingId, studentId, tutorId, transaction) {
+    await resolveBookingNotice(bookingId, NOTIFICATION_TYPES.PENDING_LESSON_FORM, transaction);
+    await resolveLegacyGoalsNotices(studentId, tutorId, transaction);
 }
 
 export const saveLessonPractice = async (req, res) => {
@@ -222,7 +215,7 @@ export const saveLessonPractice = async (req, res) => {
             });
             if (notes !== undefined && practice.notes !== notes.trim()) await practice.update({ notes: notes.trim() }, { transaction });
             if (booking.status === 'confirmed') await booking.update({ status: 'completed' }, { transaction });
-            await resolveGoalsNotification(studentId, tutorId, transaction);
+            await resolveGoalsNotification(booking.id, studentId, tutorId, transaction);
             return { status: 200, practice };
         });
         if (!result.practice) return res.status(result.status).json({ message: 'אין אפשרות לשמור תרגול בשיעור זה' });

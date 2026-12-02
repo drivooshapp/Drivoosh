@@ -51,11 +51,15 @@ try {
     assert.equal(retry.status, 200);
     assert.equal(student.data.user.id, retry.data.user.id);
     assert.equal(student.data.user.isSetupComplete, false);
+    const ownStudent = await send('/../student/myProfile', undefined, student.data.token, 'GET');
+    assert.equal(ownStudent.data.googleLinked, true);
+    assert.equal(Object.hasOwn(ownStudent.data, 'subject'), false);
     assert.equal((await send('/google/login', payload('new-student'))).data.user.id, student.data.user.id);
     assert.equal((await send('/google/login', payload('same-subject-other-app', 'tutor'))).status, 403);
 
     const tutor = await send('/google/register', payload('new-tutor', 'tutor'));
     assert.equal(tutor.status, 200);
+    assert.equal((await send('/../tutor/myProfile', undefined, tutor.data.token, 'GET')).data.googleLinked, true);
     assert.equal((await Tutor.findByPk(tutor.data.user.tutorId)).userId, tutor.data.user.id);
 
     const normal = { firstName: 'רות', lastName: 'לוי', email: 'Existing@example.org', password: 'Test1234', acceptedTerms: true, role: 'student' };
@@ -66,9 +70,11 @@ try {
     assert.equal((await send('/google/register', payload('existing'))).status, 409);
     assert.equal((await send('/google/link', payload('existing'))).status, 401);
     assert.equal((await send('/google/link', payload('other'), login.data.token)).status, 400);
+    assert.equal((await send('/../student/myProfile', undefined, login.data.token, 'GET')).data.googleLinked, false);
     assert.equal((await send('/google/link', payload('existing'), login.data.token)).status, 204);
     assert.equal((await send('/google/link', payload('existing'), login.data.token)).status, 204);
     assert.equal((await send('/google/login', payload('existing'))).data.user.id, login.data.user.id);
+    assert.equal((await send('/../student/myProfile', undefined, login.data.token, 'GET')).data.googleLinked, true);
 
     assert.equal((await send('/deleteAccount', { confirm: true }, student.data.token, 'DELETE')).status, 200);
     assert.equal((await send('/google/login', payload('new-student'))).status, 404);

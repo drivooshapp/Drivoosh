@@ -1,22 +1,25 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
-import { StyleSheet, Text, View, ScrollView, RefreshControl, TouchableOpacity } from 'react-native';
+import { Alert, AppState, StyleSheet, Text, View, ScrollView, RefreshControl, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import apiClient from '../../api/apiClient';
 import LoadingScreen from '@/src/components/LoadingScreen';
 
 
-export const NOTIFICATION_TYPES = {
-  GENERAL: 'GENERAL',
-  PENDING_LESSON_FORM: 'PENDING_LESSON_FORM',
-  STUDENT_QUIT_PENDING_GOALS: 'STUDENT_QUIT_PENDING_GOALS',
-} as const;
+const goalTypes = ['PENDING_LESSON_FORM', 'STUDENT_QUIT_PENDING_GOALS'];
+const actionTypes = ['BOOKING_REQUESTED', ...goalTypes];
 
 interface NotificationItem {
   id: string;
-  studentId?: string;
+  studentId: string;
+  bookingId?: string;
+  title?: string;
+  student?: { firstName: string; lastName: string };
+  studentAccessible?: boolean;
+  bookingStatus?: string;
   content: string;
   status: 'pending' | 'resolved';
+  readAt?: string;
   type: string;
   createdAt?: string;
 }
@@ -24,45 +27,61 @@ interface NotificationItem {
 export default function AlertsScreen({ navigation }: any) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState(false);
+  const [unread, setUnread] = useState<number | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const sequence = useRef(0);
 
-  const fetchNotifications = async () => {
+  const fetchNotifications = useCallback(async () => {
+    const request = ++sequence.current;
     try {
-      const response = await apiClient.get('/notification/notifications');
-      const allNotifications: NotificationItem[] = response.data.notifications || [];
-
-      const pendingNotifications = allNotifications.filter(
-        (item) => item.status === 'pending'
-      );
-
-      setNotifications(pendingNotifications);
-    } catch (error) {
-      console.log('Error fetching alerts:', error);
+      const { data } = await apiClient.get('/notification/notifications');
+      if (request !== sequence.current) return;
+      setNotifications(data.notifications);
+      setUnread(data.unread);
+      setError(false);
+    } catch {
+      if (request === sequence.current) setError(true);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (request === sequence.current) { setLoading(false); setRefreshing(false); }
     }
-  };
+  }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      fetchNotifications();
-    }, [])
-  );
+  useFocusEffect(useCallback(() => {
+    void fetchNotifications();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') void fetchNotifications();
+    });
+    return () => { sequence.current++; subscription.remove(); };
+  }, [fetchNotifications]));
 
-  const handleNotificationPress = (notification: any) => {
-    switch (notification.type) {
-      case NOTIFICATION_TYPES.STUDENT_QUIT_PENDING_GOALS:
-        const studentFullName = `${notification.student?.firstName} ${notification.student?.lastName}`
-        navigation.navigate("StudentsStack", {
-          initial: false,
-          screen: "ProgressFormScreen",
-          params: {
-            studentId: notification.student?.id || notification.studentId,
-            studentName: studentFullName
-          }
-        });
-        break;
+  const handleNotificationPress = async (item: NotificationItem) => {
+    if (!item.readAt) {
+      try {
+        await apiClient.put(`/notification/notifications/${item.id}/read`);
+        void fetchNotifications();
+      } catch { Alert.alert('שגיאה', 'לא ניתן לסמן את ההתראה כנקראה. אפשר לרענן ולנסות שוב.'); }
+    }
+
+    if (goalTypes.includes(item.type)) {
+      if (item.status === 'pending' && item.studentAccessible && (!item.bookingId || item.bookingStatus === 'confirmed')) {
+        navigation.navigate('StudentsStack', { initial: false, screen: 'ProgressFormScreen', params: {
+          studentId: item.studentId, studentName: [item.student?.firstName, item.student?.lastName].filter(Boolean).join(' '),
+          bookingId: item.bookingId ?? undefined,
+        } });
+      } else {
+        Alert.alert('עדכון מטרות', 'ההתראה טופלה או שפרטי התלמיד אינם זמינים עוד.');
+      }
+    } else if (item.type === 'BOOKING_REQUESTED' && item.bookingId) {
+      if (['pending', 'confirmed'].includes(item.bookingStatus ?? '')) navigation.navigate('UpcomingLessons', { alertBookingId: item.bookingId });
+      else Alert.alert('בקשת שיעור', 'הבקשה כבר אינה ממתינה לטיפול.');
+    } else if (item.type === 'STUDENT_CANCELLED' && item.bookingId) {
+      navigation.navigate('AllHistory', { alertBookingId: item.bookingId });
+    } else if (item.type === 'STUDENT_JOINED') {
+      if (item.studentAccessible) navigation.navigate('StudentsStack', { initial: false, screen: 'StudentCart', params: { studentId: item.studentId } });
+      else Alert.alert('שיוך תלמיד', 'התלמיד אינו משויך אליך עוד.');
+    } else if (item.type === 'STUDENT_LEFT') {
+      Alert.alert('שיוך תלמיד', 'התלמיד כבר אינו משויך אליך.');
     }
   };
 
@@ -70,7 +89,7 @@ export default function AlertsScreen({ navigation }: any) {
     if (!dateString) return '';
     try {
       const date = new Date(dateString);
-      return date.toLocaleDateString('he-IL');
+      return date.toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem' });
     } catch {
       return dateString;
     }
@@ -100,13 +119,14 @@ export default function AlertsScreen({ navigation }: any) {
           <Text style={styles.welcomeTitle}>התראות המערכת</Text>
           <Text style={styles.welcomeSub}>כל העדכונים והפעולות הממתינים לטיפולך</Text>
         </View>
-        {notifications.length > 0 && (
+        {unread !== null && unread > 0 && (
           <View style={styles.counterBadge}>
-            <Text style={styles.counterText}>{notifications.length}</Text>
+            <Text style={styles.counterText}>{unread}</Text>
           </View>
         )}
       </View>
 
+      {error && <Text style={styles.alertText}>לא ניתן לרענן התראות. נסו שוב.</Text>}
       {notifications.length > 0 ? (
         notifications.map((item) => (
           <TouchableOpacity
@@ -123,11 +143,15 @@ export default function AlertsScreen({ navigation }: any) {
             )}
 
             <View style={styles.cardBodyRow}>
-              <Text style={styles.alertText}>{item.content}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.alertText}>{!item.readAt && item.status === 'pending' ? '● ' : ''}{item.title ?? (goalTypes.includes(item.type) ? 'עדכון מטרות' : 'התראת מערכת')}</Text>
+                <Text style={styles.alertText}>{item.content}</Text>
+                {actionTypes.includes(item.type) && <Text style={styles.dateText}>{item.status === 'pending' ? 'ממתין לטיפול' : 'טופל'}</Text>}
+              </View>
             </View>
           </TouchableOpacity>
         ))
-      ) : (
+      ) : !error ? (
         <View style={styles.emptyBox}>
           <View style={styles.emptyIconContainer}>
             <Ionicons name="checkmark-done-outline" size={32} color="#00C2E8" />
@@ -135,7 +159,7 @@ export default function AlertsScreen({ navigation }: any) {
           <Text style={styles.emptyTitle}>הכל מעודכן</Text>
           <Text style={styles.emptyText}>אין התראות חדשות שממתינות לטיפולך כרגע</Text>
         </View>
-      )}
+      ) : null}
     </ScrollView>
   );
 }

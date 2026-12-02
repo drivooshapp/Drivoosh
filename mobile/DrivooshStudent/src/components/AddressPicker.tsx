@@ -1,3 +1,4 @@
+import ProfileEditField from './ProfileEditField';
 import { Ionicons } from '@expo/vector-icons';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -7,9 +8,10 @@ interface Props {
     value: Address;
     onChange: (value: Address) => void;
     errors?: { city?: string; street?: string };
+    scrollableForm?: boolean;
 }
 
-export default function AddressPicker({ value, onChange, errors }: Props) {
+export default function AddressPicker({ value, onChange, errors, scrollableForm }: Props) {
     const [suggestFor, setSuggestFor] = useState<'city' | 'street' | null>(null);
     const cityAtStart = useRef<Address | null>(null);
     const fields = [
@@ -17,6 +19,8 @@ export default function AddressPicker({ value, onChange, errors }: Props) {
         { key: 'street', label: 'רחוב', icon: 'map-outline', error: errors?.street },
         { key: 'houseNumber', label: 'מספר בית (אופציונלי)', icon: 'home-outline' },
     ] as const;
+
+    const Field = scrollableForm ? ProfileEditField : TextInput;
 
     return (
         <View>
@@ -31,7 +35,7 @@ export default function AddressPicker({ value, onChange, errors }: Props) {
                     <View key={key} style={styles.field}>
                         <View style={[styles.inputRow, error && styles.errorBorder]}>
                             <Ionicons name={icon} size={18} color="#0194b1" />
-                            <TextInput
+                            <Field
                                 accessibilityLabel={label}
                                 placeholder={label}
                                 placeholderTextColor="#777"

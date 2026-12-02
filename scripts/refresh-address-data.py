@@ -112,6 +112,7 @@ def main():
     student = ROOT / 'mobile/DrivooshStudent/src/data'
     tutor = ROOT / 'mobile/DrivooshTutor/src/data'
     write_json(student / 'cities.json', ordered_cities)
+    write_json(tutor / 'cities.json', ordered_cities)
     write_json(student / 'streets.json', grouped)
     # Tutor uses a membership index only, without aliases or autocomplete records.
     by_name = defaultdict(list)
