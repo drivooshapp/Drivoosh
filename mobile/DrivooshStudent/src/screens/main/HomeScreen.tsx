@@ -1,9 +1,10 @@
+import { hasNewTutorNote } from '../../utils/tutorNoteRead';
 import { calendarDate, jerusalemClock, lessonDay, lessonInstant } from '../../utils/lessonTime';
 import LoadingScreen from '@/src/components/LoadingScreen';
 import ProgressCircle from '@/src/components/ProgressCircle';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Alert, AppState, Image, Linking, Modal, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import apiClient from '../../api/apiClient';
@@ -54,7 +55,12 @@ const formatDate = (date: string) =>
 const getDayName = (date: string) =>
   calendarDate(lessonDay(date)).toLocaleDateString('he-IL', { weekday: 'long', timeZone: 'UTC' });
 
-export default function HomeScreen({ navigation }: any) {
+export default function HomeScreen({ navigation, route }: any) {
+  const notificationsSequence = useRef(0);
+  const lessonSequence = useRef(0);
+  const [unread, setUnread] = useState<number | null>(null);
+  const [newTutorNote, setNewTutorNote] = useState(false);
+  const [inboxError, setInboxError] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [userName, setUserName] = useState<string | null>('');
   const [tutorId, setTutorId] = useState('');
@@ -72,13 +78,41 @@ export default function HomeScreen({ navigation }: any) {
     setModalVisible(true);
   };
 
+  const fetchInbox = useCallback(async () => {
+    const request = ++notificationsSequence.current;
+    const [inbox, notes] = await Promise.allSettled([
+      apiClient.get('/notification/student'), apiClient.get('/tutorNote/allNotes'),
+    ]);
+    const hasNote = notes.status === 'fulfilled'
+      ? await hasNewTutorNote(notes.value.data[0]).catch(() => null) : null;
+    if (request !== notificationsSequence.current) return;
+    if (inbox.status === 'fulfilled') setUnread(inbox.value.data.unread);
+    if (hasNote !== null) setNewTutorNote(hasNote);
+    else if (notes.status === 'rejected' && notes.reason?.response?.status === 403) setNewTutorNote(false);
+    setInboxError(inbox.status === 'rejected');
+  }, []);
+
+  const alertBookingId = route.params?.alertBookingId;
+  useFocusEffect(useCallback(() => {
+    if (!alertBookingId) return;
+    let active = true;
+    apiClient.get<Lesson>(`/booking/booking/${alertBookingId}`).then(({ data }) => {
+      if (!active) return;
+      if (data.status === 'confirmed' && lessonInstant(data.lessonDate, data.endTime) > new Date()) openLessonDetails(data);
+      else Alert.alert('פרטי שיעור', 'השיעור כבר אינו מופיע ברשימת השיעורים הקרובים.');
+    }).catch(() => { if (active) Alert.alert('פרטי שיעור', 'לא ניתן להציג את השיעור כרגע.'); })
+      .finally(() => { if (active) navigation.setParams({ alertBookingId: undefined }); });
+    return () => { active = false; };
+  }, [alertBookingId, navigation]));
+
   const fetchData = async () => {
     const now = new Date();
+    const request = ++lessonSequence.current;
 
     try {
-      setLoading(true);
 
       const profileRes = await apiClient.get('/student/myProfile');
+      if (request !== lessonSequence.current) return;
       setUserId(profileRes.data?.id);
       setUserName(profileRes.data?.firstName);
 
@@ -92,6 +126,7 @@ export default function HomeScreen({ navigation }: any) {
 
       const tutor = profileRes.data?.chosenTutor?.id;
       const lessonsRes = await apiClient.get('/booking/myHistory');
+      if (request !== lessonSequence.current) return;
       const bookings: Lesson[] = lessonsRes.data || [];
       const goalProgressList = profileRes.data?.goalsProgress || [];
       const checkedGoals = goalProgressList.filter((g: any) => g.isChecked === true).length;
@@ -128,21 +163,23 @@ export default function HomeScreen({ navigation }: any) {
         setCompletedCount(0);
       }
     } catch (e) {
+      if (request !== lessonSequence.current) return;
       console.error(e);
       Alert.alert("שגיאה", "בעיה בטעינת נתונים");
     } finally {
-      setLoading(false);
+      if (request === lessonSequence.current) setLoading(false);
     }
   };
 
   useFocusEffect(
     useCallback(() => {
       fetchData();
+      void fetchInbox();
       const subscription = AppState.addEventListener('change', state => {
-        if (state === 'active') fetchData();
+        if (state === 'active') { fetchData(); void fetchInbox(); }
       });
-      return () => subscription.remove();
-    }, [])
+      return () => { lessonSequence.current++; notificationsSequence.current++; subscription.remove(); };
+    }, [fetchInbox])
   );
 
   useFocusEffect(useCallback(() => {
@@ -282,6 +319,13 @@ export default function HomeScreen({ navigation }: any) {
               />
             </View>
           </Section>
+        )}
+
+        {((unread ?? 0) > 0 || newTutorNote || inboxError) && (
+          <TouchableOpacity style={styles.upcomingLessonRow} onPress={() => navigation.navigate('Messages')}>
+            <Text style={styles.upcomingTime}>{inboxError ? 'לא ניתן לרענן התראות כרגע' :
+              [unread ? `${unread} התראות חדשות` : '', newTutorNote ? 'הודעה חדשה מהמורה' : ''].filter(Boolean).join(' · ')}</Text>
+          </TouchableOpacity>
         )}
 
         {upcomingLessons.length > 0 && (

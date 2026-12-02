@@ -15,16 +15,10 @@ interface TutorData {
   lastName?: string;
   stats: { todayLessons: number; completedToday: number; totalPending: number; };
   nextLesson: { id: string; pickupLocation: string; startTime: string; endTime: string; lessonDate?: string; date?: string; studentId: string; studentName?: string } | null;
-  urgentAlerts: { hasPendingGoals: boolean; pendingGoalsStudentId: string | null; pendingGoalsBookingId?: string; pendingGoalsStudentName?: string; totalPendingRequests: number; };
+  urgentAlerts: { totalPendingRequests: number };
 }
 
-interface NotificationItem {
-  id: string;
-  content: string;
-  status: 'pending' | 'resolved';
-  type: string;
-  createdAt?: string;
-}
+
 
 const AnimatedCoffeeIcon = () => {
   const steam1 = useRef(new Animated.Value(0)).current;
@@ -99,7 +93,9 @@ export default function HomeScreen({ navigation }: any) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [tutor, setTutor] = useState<TutorData | null>(null);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notificationCount, setNotificationCount] = useState<number | null>(null);
+  const [notificationError, setNotificationError] = useState(false);
+  const dashboardSequence = useRef(0);
   const progressAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.96)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -142,22 +138,17 @@ export default function HomeScreen({ navigation }: any) {
   };
 
   const fetchDashboard = useCallback(async () => {
-    try {
-      const [dashboardRes, notificationsRes] = await Promise.all([
-        apiClient.get('/tutor/dashboard'),
-        apiClient.get('/notification/notifications').catch(() => ({ data: { notifications: [] } }))
-      ]);
-
-      setTutor(dashboardRes.data.tutor);
-      const allNotifications: NotificationItem[] = notificationsRes.data.notifications || [];
-      const pendingOnly = allNotifications.filter(n => n.status === 'pending');
-      setNotifications(pendingOnly);
-
-    } catch (error) {
-      console.log('Error:', error);
-    } finally {
-      setLoading(false);
-    }
+    const request = ++dashboardSequence.current;
+    const [dashboard, inbox] = await Promise.allSettled([
+      apiClient.get('/tutor/dashboard'), apiClient.get('/notification/notifications'),
+    ]);
+    if (request !== dashboardSequence.current) return;
+    if (dashboard.status === 'fulfilled') setTutor(dashboard.value.data.tutor);
+    if (inbox.status === 'fulfilled') {
+      setNotificationCount(inbox.value.data.unread);
+      setNotificationError(false);
+    } else setNotificationError(true);
+    setLoading(false);
   }, []);
 
   const handleRefresh = async () => {
@@ -176,9 +167,7 @@ export default function HomeScreen({ navigation }: any) {
   const nowMs = now.getTime();
   const inProgress = startsAt <= nowMs && nowMs < endsAt;
   const displayedLesson = endsAt <= nowMs ? null : nextLesson;
-  const pendingGoalsStudentId = endsAt <= nowMs
-    ? nextLesson?.studentId
-    : tutor?.urgentAlerts.pendingGoalsStudentId;
+
 
   useFocusEffect(useCallback(() => {
     const onActive = () => {
@@ -261,7 +250,7 @@ export default function HomeScreen({ navigation }: any) {
 
   const status = getStatusDetails(percent);
 
-  const totalPendingNotificationsCount = notifications.length;
+  const totalPendingNotificationsCount = notificationCount ?? 0;
 
   if (loading) return <LoadingScreen />;
 
@@ -409,26 +398,7 @@ export default function HomeScreen({ navigation }: any) {
         </View>
       )}
 
-      {pendingGoalsStudentId && (
-        <TouchableOpacity
-          style={styles.alertRow}
-          activeOpacity={0.7}
-          onPress={() => navigation.navigate('StudentsStack', {
-            screen: 'ProgressFormScreen',
-            params: {
-              studentId: pendingGoalsStudentId,
-              studentName: endsAt <= nowMs ? nextLesson?.studentName : tutor?.urgentAlerts.pendingGoalsStudentName,
-              bookingId: endsAt <= nowMs ? nextLesson?.id : tutor?.urgentAlerts.pendingGoalsBookingId,
-            },
-            initial: false,
-          })}
-        >
-          <Ionicons name="checkmark-circle-outline" size={16} color="#00C2E8" />
-          <Text style={styles.alertText}>עדכון מטרות השיעור</Text>
-          <Ionicons name="chevron-back" size={14} color="#64748B" />
-        </TouchableOpacity>
-      )}
-
+      {notificationError && <Text style={styles.alertText}>לא ניתן לרענן התראות כרגע</Text>}
       {totalPendingNotificationsCount > 0 && (
         <>
           <Text style={styles.sectionLabel}>התראות</Text>

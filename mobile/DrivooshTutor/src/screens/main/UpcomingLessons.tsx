@@ -39,7 +39,7 @@ interface DayItem {
 
 type FilterStatus = 'all' | 'pending' | 'confirmed' | 'completed';
 
-export default function UpcomingLessons({ navigation }: any) {
+export default function UpcomingLessons({ navigation, route }: any) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [days, setDays] = useState<DayItem[]>([]);
@@ -100,6 +100,24 @@ export default function UpcomingLessons({ navigation }: any) {
     });
     return () => subscription.remove();
   }, [fetchSchedule, generateWeekDays]));
+
+  const alertBookingId = route.params?.alertBookingId;
+  useFocusEffect(useCallback(() => {
+    if (!alertBookingId) return;
+    let active = true;
+    apiClient.get<Booking>(`/booking/booking/${alertBookingId}`).then(({ data }) => {
+      if (!active) return;
+      if (data.status !== 'pending' && data.status !== 'confirmed') {
+        Alert.alert('פרטי שיעור', 'השיעור כבר אינו זמין במסך זה.');
+        return;
+      }
+      setSelectedBooking(data);
+      setBookingConfirmed(false);
+      setModalVisible(true);
+    }).catch(() => { if (active) Alert.alert('פרטי שיעור', 'לא ניתן להציג את השיעור כרגע.'); })
+      .finally(() => { if (active) navigation.setParams({ alertBookingId: undefined }); });
+    return () => { active = false; };
+  }, [alertBookingId, navigation]));
 
   useEffect(() => {
     if (!selectedDay) return;

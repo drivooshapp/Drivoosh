@@ -1,3 +1,5 @@
+import { isTutorProfileComplete } from '../utils/activeTutor.js';
+import { googleLinked } from '../services/googleLinked.js';
 import { calendarDate, jerusalemClock, lessonInstant } from '../utils/lessonTime.js';
 import { User, Tutor, Booking, Review } from '../models/index.js';
 import { Op } from 'sequelize';
@@ -133,7 +135,7 @@ export const getTutorById = async (req, res) => {
                     model: User,
                     as: 'user',
                     where: { accountDeletedAt: null },
-                    attributes: ['firstName', 'lastName', 'street', 'city', 'phoneNumber', 'profileImage']
+                    attributes: ['firstName', 'lastName', 'city', 'phoneNumber', 'profileImage']
                 },
                 {
                     model: Review,
@@ -173,7 +175,7 @@ export const getMyProfile = async (req, res) => {
             include: [{
                 model: User,
                 as: 'user',
-                attributes: ['firstName', 'lastName', 'identityNumber', 'email', 'street', 'city', 'phoneNumber', 'profileImage', 'role', 'isSetupComplete']
+                attributes: ['firstName', 'lastName', 'identityNumber', 'email', 'city', 'phoneNumber', 'profileImage', 'role', 'isSetupComplete']
             }]
         });
 
@@ -181,7 +183,9 @@ export const getMyProfile = async (req, res) => {
             return res.status(404).json({ message: "פרופיל מורה לא נמצא" });
         }
 
-        res.status(200).json(tutorProfile);
+        const profile = tutorProfile.toJSON();
+        profile.user.isSetupComplete = isTutorProfileComplete(profile.user);
+        res.status(200).json({ ...profile, googleLinked: await googleLinked(req.user.id) });
     } catch (error) {
         console.error(error);
         res.status(500).json({ message: "שגיאה בשליפת פרופיל המורה" });
@@ -195,10 +199,13 @@ export const updateTutorProfile = async (req, res) => {
         const userId = req.user.id;
 
         const {
-            firstName, lastName, identityNumber, phoneNumber, city, street, profileImage, // שדות של User
+            firstName, lastName, identityNumber, phoneNumber, city, profileImage, // שדות של User
             carModel, pricePerLesson, lessonDuration, experienceYears, bio, BufferTime, workStartHour, workEndHour // שדות של Tutor
         } = req.body;
 
+        if (city !== undefined && (typeof city !== 'string' || !city.trim() || city.length > 255)) {
+            return res.status(400).json({ message: 'עיר היא שדה חובה' });
+        }
         const validHour = value => value === undefined || (typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value));
         if (!validHour(workStartHour) || !validHour(workEndHour) ||
             (BufferTime !== undefined && (!Number.isInteger(BufferTime) || BufferTime < 0 || BufferTime > 120)) ||
@@ -206,20 +213,23 @@ export const updateTutorProfile = async (req, res) => {
             (pricePerLesson !== undefined && (!Number.isInteger(pricePerLesson) || pricePerLesson < 0))) {
             return res.status(400).json({ message: 'הגדרות השיעור אינן תקינות' });
         }
-        await User.sequelize.transaction(async transaction => {
+        const saved = await User.sequelize.transaction(async transaction => {
             const user = await User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
             const tutor = await Tutor.findOne({ where: { userId }, transaction, lock: transaction.LOCK.UPDATE });
             if (!user || user.accountDeletedAt || !tutor) throw new Error('Missing tutor profile');
-            user.set(Object.fromEntries(Object.entries({ firstName, lastName, identityNumber, phoneNumber, city, street, profileImage }).filter(([, value]) => value !== undefined)));
-            user.isSetupComplete = Boolean(user.identityNumber?.trim() && user.phoneNumber?.trim());
+            user.set(Object.fromEntries(Object.entries({ firstName, lastName, identityNumber, phoneNumber, city, profileImage }).filter(([, value]) => value !== undefined)));
+            if (!user.city?.trim()) return false;
+            user.isSetupComplete = isTutorProfileComplete(user);
             await user.save({ transaction });
             await tutor.update({ carModel, pricePerLesson, lessonDuration, experienceYears,
                 bio, BufferTime, workStartHour, workEndHour }, { transaction });
+            return true;
         });
+        if (!saved) return res.status(400).json({ message: 'עיר היא שדה חובה' });
 
         const updatedProfile = await Tutor.findOne({
             where: { userId },
-            include: [{ model: User, as: 'user', attributes: ['id', 'firstName', 'lastName', 'identityNumber', 'email', 'phoneNumber', 'city', 'street', 'profileImage', 'isSetupComplete'] }]
+            include: [{ model: User, as: 'user', attributes: ['id', 'firstName', 'lastName', 'identityNumber', 'email', 'phoneNumber', 'city', 'profileImage', 'isSetupComplete'] }]
         });
 
         res.status(200).json({
@@ -245,10 +255,10 @@ export const getTutorDashboardData = async (req, res) => {
             return res.status(404).json({ message: "פרופיל מורה לא נמצא" });
         }
 
-        await autoCancelExpiredBookings();
+        await autoCancelExpiredBookings({ tutorId: req.user.tutorId });
 
         const user = await User.findByPk(userId, {
-            attributes: ['firstName', 'lastName', 'email', 'phoneNumber', 'city', 'street', 'profileImage']
+            attributes: ['firstName', 'lastName', 'email', 'phoneNumber', 'city', 'profileImage']
         });
 
         const now = new Date();

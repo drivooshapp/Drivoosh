@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { googleLinked } from '../services/googleLinked.js';
+import { closeBookingActions, notifyBooking } from '../services/notificationEvents.js';
 import { findActiveTutor } from '../utils/activeTutor.js';
 import { lessonInstant, lessonDay } from '../utils/lessonTime.js';
 import { Op } from "sequelize";
@@ -9,6 +12,7 @@ import { StudentGoalProgress } from "../models/index.js";
 
 
 export const getMyProfile = async (req, res) => {
+    if (req.user.role !== 'student') return res.sendStatus(403);
     try {
         const student = await User.findByPk(req.user.id, {
             attributes:
@@ -36,7 +40,7 @@ export const getMyProfile = async (req, res) => {
             return res.status(404).json({ message: "משתמש לא נמצא" });
         }
 
-        res.status(200).json(student);
+        res.status(200).json({ ...student.toJSON(), googleLinked: await googleLinked(req.user.id) });
 
     } catch (error) {
         res.status(500).json({ message: "שגיאה בשליפת פרופיל התלמיד" });
@@ -49,7 +53,7 @@ export const getStudentProfile = async (req, res) => {
     const currentTutorId = req.user.tutorId;
     if (req.user.role !== "tutor" || !currentTutorId) return res.sendStatus(403);
     try {
-        await autoCancelExpiredBookings();
+        await autoCancelExpiredBookings({ tutorId: currentTutorId, studentId });
 
         const student = await User.findOne({
             where: { id: studentId, role: "student", myTutor: currentTutorId },
@@ -343,6 +347,10 @@ const changeTutor = async (req, res, nextTutorId) => {
                     where: { id: bookings.map(booking => booking.id), status: ['pending', 'confirmed'] },
                     transaction
                 });
+                for (const booking of bookings) {
+                    await closeBookingActions(booking.id, transaction);
+                    await notifyBooking(booking, NOTIFICATION_TYPES.STUDENT_CANCELLED, transaction);
+                }
                 await Notification.update({ status: NOTIFICATION_STATUS.RESOLVED }, {
                     where: { studentId: student.id, tutorId, type: NOTIFICATION_TYPES.STUDENT_QUIT_PENDING_GOALS },
                     transaction
@@ -352,6 +360,15 @@ const changeTutor = async (req, res, nextTutorId) => {
                 myTutor: nextTutorId,
                 studentFields: { ...student.studentFields, tutorSelectedAt: nextTutorId ? new Date() : null }
             }, { transaction });
+            for (const [id, joined] of [[tutorId, false], [nextTutorId, true]]) {
+                if (!id) continue;
+                await Notification.create({
+                    tutorId: id, studentId: student.id, eventKey: randomUUID(), recipient: 'tutor',
+                    type: joined ? NOTIFICATION_TYPES.STUDENT_JOINED : NOTIFICATION_TYPES.STUDENT_LEFT,
+                    title: joined ? 'תלמיד חדש שויך אליך' : 'תלמיד עזב את מסגרת הלימודים',
+                    content: `${student.firstName} ${student.lastName} ${joined ? 'הצטרף למסגרת הלימודים שלך' : 'עזב את מסגרת הלימודים שלך'}`,
+                }, { transaction });
+            }
             return { status: 200, message: nextTutorId ? 'המורה נבחר בהצלחה' : 'המורה הוסר בהצלחה' };
         });
         return res.status(result.status).json({ message: result.message });

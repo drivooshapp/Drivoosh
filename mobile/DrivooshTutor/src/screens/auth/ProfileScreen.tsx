@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import DateTimePickerModal from 'react-native-modal-datetime-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useState, useRef } from 'react';
 import { Alert, Image, KeyboardAvoidingView, ActionSheetIOS, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import apiClient from '../../api/apiClient';
 import { EditProfileModal } from '../../components/EditProfileModal';
@@ -20,9 +20,9 @@ interface UserProfile {
     phoneNumber: string;
     email: string;
     city: string;
-    street: string;
     profileImage?: string;
     isSetupComplete: boolean;
+    googleLinked?: boolean;
 
     carModel: string;
     pricePerLesson: string | number;
@@ -41,6 +41,7 @@ interface InputFieldProps {
 }
 
 const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
+    const profileRequest = useRef(0);
     const navigation = useNavigation<any>();
     const [profile, setProfile] = useState<UserProfile | null>(null);
     const [isModalVisible, setModalVisible] = useState(false);
@@ -60,35 +61,26 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
         }, [])
     );
 
-    const fetchProfile = async () => {
+    const fetchProfile = async (showLoading = true) => {
+        const request = ++profileRequest.current;
         try {
-            setFetching(true);
+            if (showLoading) setFetching(true);
             const response = await apiClient.get('/tutor/myProfile');
+            if (request !== profileRequest.current) return;
 
             const combinedProfile = {
                 ...response.data,
                 ...response.data.user
             };
 
-            const hasRequiredFields =
-                combinedProfile.identityNumber?.trim() &&
-                combinedProfile.phoneNumber?.trim();
-
-            if (hasRequiredFields) {
-                combinedProfile.isSetupComplete = true;
-
-                await AsyncStorage.setItem('isSetupComplete', 'true');
-
-                if (onSetupComplete) {
-                    onSetupComplete();
-                }
-            }
+            await AsyncStorage.setItem('isSetupComplete', String(combinedProfile.isSetupComplete === true));
+            if (combinedProfile.isSetupComplete && onSetupComplete) onSetupComplete();
 
             setProfile(combinedProfile);
         } catch (error) {
             Alert.alert('שגיאה', 'תקלה בהצגת נתוני משתמש');
         } finally {
-            setFetching(false);
+            if (request === profileRequest.current) setFetching(false);
         }
     };
 
@@ -198,7 +190,6 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
             if (!tempProfile.lastName?.trim()) newErrors.lastName = 'שם משפחה הוא שדה חובה';
             if (!tempProfile.identityNumber?.trim()) newErrors.identityNumber = 'מספר זהות הוא שדה חובה';
             if (!tempProfile.city?.trim()) newErrors.city = 'עיר היא שדה חובה';
-            if (!tempProfile.street?.trim()) newErrors.street = 'רחוב הוא שדה חובה';
             if (!tempProfile.carModel?.trim()) newErrors.carModel = 'דגם רכב הוא שדה חובה';
             if (!tempProfile.pricePerLesson) newErrors.pricePerLesson = 'מחיר לשיעור הוא שדה חובה';
 
@@ -217,8 +208,7 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                 firstName: tempProfile.firstName.trim(),
                 lastName: tempProfile.lastName.trim(),
                 identityNumber: tempProfile.identityNumber.trim(),
-                city: tempProfile.city.trim(),
-                street: tempProfile.street.trim(),
+                city: profile && tempProfile.city === profile.city ? profile.city : tempProfile.city.trim(),
                 phoneNumber: phoneResult.formatted,
                 carModel: tempProfile.carModel?.trim(),
                 pricePerLesson: Number(tempProfile.pricePerLesson),
@@ -243,7 +233,7 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                     };
                 });
 
-                await AsyncStorage.setItem('isSetupComplete', 'true');
+                await AsyncStorage.setItem('isSetupComplete', String(updatedUser?.isSetupComplete === true));
                 setModalVisible(false);
                 Alert.alert('בוצע', 'הפרופיל עודכן בהצלחה');
 
@@ -315,7 +305,6 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
 
                     <Text style={styles.sectionTitle}>כתובת</Text>
                     <InputField label="עיר" value={profile.city || ''} />
-                    <InputField label="רחוב" value={profile.street || ''} />
 
                     <Text style={styles.sectionTitle}>פרופיל מקצועי</Text>
                     <InputField label="שנות ניסיון" value={profile.experienceYears !== undefined ? String(profile.experienceYears) : '0'} />
@@ -347,7 +336,11 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                         </TouchableOpacity>
                     </View>
 
-                    <GoogleAuthButton operation="link" />
+                    {profile.googleLinked === false && <GoogleAuthButton operation="link" onLinked={() => {
+                        setProfile(current => current ? { ...current, googleLinked: true } : null);
+                        void fetchProfile(false);
+                    }} />}
+                    {profile.googleLinked === true && <Text style={styles.googleLinked}>חשבון Google מקושר</Text>}
                     <TouchableOpacity style={styles.deleteAccountBtn} onPress={handleDeleteAccount} activeOpacity={0.7}>
                         <Text style={styles.deleteAccountText}>מחיקת חשבון לצמיתות</Text>
                         <Ionicons name="trash-outline" size={16} color="#FF4A4A" />
@@ -392,6 +385,7 @@ const InputField: React.FC<InputFieldProps> = ({ label, value }) => (
 );
 
 const styles = StyleSheet.create({
+    googleLinked: { color: '#64748b', fontSize: 13, textAlign: 'right', marginBottom: 10 },
     container: { flex: 1, backgroundColor: '#fff' },
     scrollContent: { paddingBottom: 40 },
     imageSection: { alignItems: 'center', marginVertical: 20, marginTop: 60 },

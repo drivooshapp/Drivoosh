@@ -1,3 +1,4 @@
+import { closeBookingActions } from '../services/notificationEvents.js';
 import jwt from 'jsonwebtoken';
 import { Op } from 'sequelize';
 import { Booking, Notification, User } from '../models/index.js';
@@ -74,7 +75,7 @@ async function notifyCancellation(row, pending, tutorName, transaction) {
     const time = row.startTime.slice(0, 5);
     await Notification.create({
         tutorId: row.tutorId, studentId: row.studentId, bookingId: row.id,
-        type: NOTIFICATION_TYPES.AVAILABILITY_CANCELLATION,
+        type: NOTIFICATION_TYPES.AVAILABILITY_CANCELLATION, recipient: 'student',
         title: pending ? 'בקשת השיעור שלך בוטלה' : 'השיעור שלך בוטל',
         content: pending
             ? `בקשת השיעור לתאריך ${date} בשעה ${time} בוטלה עקב שינוי בזמינות המורה. באפשרותך לבחור מועד אחר.`
@@ -158,6 +159,7 @@ export const changeTutorAvailability = async (req, res) => {
                     if (!(lessonInstant(row.lessonDate, row.startTime).getTime() > Date.now())) continue;
                     const pending = row.status === 'pending';
                     await row.update({ status: 'cancelled' }, { transaction });
+                    await closeBookingActions(row.id, transaction);
                     await notifyCancellation(row, pending, tutorName, transaction);
                     cancelled++;
                 }

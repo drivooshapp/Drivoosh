@@ -1,3 +1,4 @@
+import ProfileEditField from '@/src/components/ProfileEditField';
 import GoogleAuthButton from '@/src/components/GoogleAuthButton';
 import AddressPicker from '@/src/components/AddressPicker';
 import { emptyAddress, fullAddress, loadAddress, profileAddress } from '@/src/utils/address';
@@ -6,8 +7,8 @@ import LoadingScreen from '@/src/components/LoadingScreen';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, KeyboardTypeOptions, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useState, useRef } from 'react';
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, KeyboardTypeOptions, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import apiClient from '../../api/apiClient';
 
 interface UserProfile {
@@ -20,6 +21,7 @@ interface UserProfile {
     street: string;
     profileImage?: string;
     isSetupComplete: boolean;
+    googleLinked?: boolean;
     studentFields?: {
         hasPassedTheory?: boolean;
     };
@@ -41,6 +43,7 @@ interface InputFieldProps {
 }
 
 const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
+    const profileRequest = useRef(0);
     const navigation = useNavigation<any>();
     const [profile, setProfile] = useState<UserProfile | null>(null);
     const [isModalVisible, setModalVisible] = useState(false);
@@ -56,16 +59,18 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
         }, [])
     );
 
-    const fetchProfile = async () => {
+    const fetchProfile = async (showLoading = true) => {
+        const request = ++profileRequest.current;
         try {
-            setFetching(true);
+            if (showLoading) setFetching(true);
             const response = await apiClient.get('/student/myProfile');
+            if (request !== profileRequest.current) return;
             setProfile(response.data);
         } catch (error) {
             console.error("שגיאה בטעינת הפרופיל:", error);
             Alert.alert('שגיאה', 'תקלה בהצגת נתוני משתמש');
         } finally {
-            setFetching(false);
+            if (request === profileRequest.current) setFetching(false);
         }
     };
 
@@ -247,8 +252,8 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
             <ScrollView contentContainerStyle={styles.scrollContent} >
                 <Modal visible={isModalVisible} animationType="fade" transparent={true} statusBarTranslucent onRequestClose={closeModal}>
                     <View style={styles.modalOverlay}>
-                        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalContent}>
-                            <ScrollView keyboardShouldPersistTaps="handled">
+                        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalContent}>
+                            <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="none" style={{ flexShrink: 1 }}>
                             <Text style={styles.modalHeader}>עדכון פרטים</Text>
 
                             {[
@@ -260,7 +265,7 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                                 <View key={field.key} style={{ width: '100%', marginBottom: 15 }}>
                                     <View style={[styles.modalInputWrapper, errors[field.key] && { borderBottomColor: '#D32F2F' }]}>
                                         <Ionicons name="pencil-sharp" size={14} color="#cccccc" />
-                                        <TextInput
+                                        <ProfileEditField
                                             style={[
                                                 styles.modalInput,
                                                 {
@@ -291,7 +296,7 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                                 </View>
                             ))}
 
-                            <AddressPicker value={address} errors={errors} onChange={next => {
+                            <AddressPicker scrollableForm value={address} errors={errors} onChange={next => {
                                 setAddress(next);
                                 setErrors(prev => ({ ...prev, city: '', street: '' }));
                             }} />
@@ -453,7 +458,11 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                         </TouchableOpacity>
                     </View>
 
-                    <GoogleAuthButton operation="link" />
+                    {profile.googleLinked === false && <GoogleAuthButton operation="link" onLinked={() => {
+                        setProfile(current => current ? { ...current, googleLinked: true } : null);
+                        void fetchProfile(false);
+                    }} />}
+                    {profile.googleLinked === true && <Text style={styles.googleLinked}>חשבון Google מקושר</Text>}
                     <TouchableOpacity style={styles.deleteAccountBtn} onPress={handleDeleteAccount} activeOpacity={0.7}>
                         <Text style={styles.deleteAccountText}>מחיקת חשבון לצמיתות</Text>
                         <Ionicons name="trash-outline" size={16} color="#FF4A4A" />
@@ -473,6 +482,7 @@ const InputField: React.FC<InputFieldProps> = ({ label, value, editable }) => (
 );
 
 const styles = StyleSheet.create({
+    googleLinked: { color: '#64748b', fontSize: 13, textAlign: 'right', marginBottom: 10 },
     container: { flex: 1, backgroundColor: '#fff' },
     scrollContent: { paddingBottom: 40 },
     header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingTop: 50, paddingBottom: 20, paddingHorizontal: 20 },

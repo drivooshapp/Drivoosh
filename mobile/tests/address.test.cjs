@@ -81,3 +81,12 @@ test('tutor formatting and links stay grounded in the saved pickup text', () => 
         assert.equal(tutor.navigationUrl('waze', value), null);
     }
 });
+
+
+test('tutor city autocomplete uses the student locality snapshot and ranking', () => {
+    const tutorCities = require(path.join(compiled, 'DrivooshTutor/src/utils/citySearch.js'));
+    for (const query of ['פתח תקווה', 'פתח־תקווה', 'תקווה', 'ת', 'יישוב ידני שאינו במאגר']) {
+        assert.deepEqual(tutorCities.searchCities(query), student.searchCities(query));
+    }
+    assert.equal(tutorCities.searchCities('ת').length, 6);
+});

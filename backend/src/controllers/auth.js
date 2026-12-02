@@ -1,3 +1,4 @@
+import { isTutorProfileComplete } from '../utils/activeTutor.js';
 import { googleAudience, verifyGoogleIdentity } from '../services/googleIdentity.js';
 import { fn, col, where } from 'sequelize';
 import { User, Tutor } from '../models/index.js';
@@ -109,7 +110,8 @@ async function sessionFor(user) {
             firstName: user.firstName,
             role: user.role,
             profileImage: user.profileImage,
-            isSetupComplete: user.isSetupComplete
+            isSetupComplete: user.role === 'tutor'
+                ? isTutorProfileComplete(user) : user.isSetupComplete
         }
     };
 }

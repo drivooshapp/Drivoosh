@@ -1,3 +1,4 @@
+import { markTutorNoteSeen } from '../../utils/tutorNoteRead';
 import apiClient from '@/src/api/apiClient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
@@ -12,26 +13,33 @@ interface TutorNote {
   updatedAt: string;
 }
 
-type Notice = { id: string; bookingId: string; content: string; title: string; status: 'pending' | 'resolved'; createdAt: string };
+type Notice = { id: string; bookingId?: string; type?: string; readAt?: string; content: string; title: string; status: 'pending' | 'resolved'; createdAt: string };
 
 export default function StudentMessagesScreen({ navigation }: any) {
   const noticeRequest = useRef(0);
+  const notesRequest = useRef(0);
+  const [notesError, setNotesError] = useState(false);
   const [notices, setNotices] = useState<Notice[]>([]);
-  const unread = notices.filter(notice => notice.status === 'pending').length;
+  const unread = notices.filter(notice => !notice.readAt && notice.status === 'pending').length;
   const [noticeError, setNoticeError] = useState(false);
   const [notes, setNotes] = useState<TutorNote[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
   const fetchNotes = useCallback(async () => {
+    const request = ++notesRequest.current;
     try {
       const res = await apiClient.get<TutorNote[]>(`/tutorNote/allNotes`);
+      if (request !== notesRequest.current) return;
       setNotes(res.data);
-    } catch (err) {
-      console.error("Error fetching student notes:", err);
+      setNotesError(false);
+      if (res.data[0]) await markTutorNoteSeen(res.data[0]);
+    } catch (err: any) {
+      if (request !== notesRequest.current) return;
+      if (err.response?.status === 403) { setNotes([]); setNotesError(false); }
+      else setNotesError(true);
     } finally {
-      setLoading(false);
-
+      if (request === notesRequest.current) setLoading(false);
     }
   }, []);
 
@@ -56,7 +64,7 @@ export default function StudentMessagesScreen({ navigation }: any) {
         void fetchNotices();
       }
     });
-    return () => subscription.remove();
+    return () => { noticeRequest.current++; notesRequest.current++; subscription.remove(); };
   }, [fetchNotes, fetchNotices]));
 
   const onRefresh = async () => {
@@ -70,10 +78,12 @@ export default function StudentMessagesScreen({ navigation }: any) {
       noticeRequest.current++;
       try {
         await apiClient.put(`/notification/student/${notice.id}/read`);
-        setNotices(current => current.map(item => item.id === notice.id ? { ...item, status: 'resolved' } : item));
+        setNotices(current => current.map(item => item.id === notice.id ? { ...item, status: 'resolved', readAt: new Date().toISOString() } : item));
       } catch { setNoticeError(true); }
     }
-    navigation.navigate('History', { cancelledBookingId: notice.bookingId });
+    if (!notice.bookingId) return;
+    if (notice.type === 'BOOKING_CONFIRMED') navigation.navigate('Home', { alertBookingId: notice.bookingId });
+    else navigation.navigate('History', { cancelledBookingId: notice.bookingId });
   };
 
   return (
@@ -97,16 +107,18 @@ export default function StudentMessagesScreen({ navigation }: any) {
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#019cbb"]} tintColor="#019cbb" />
           }
           ListHeaderComponent={<>
+            {notesError && <Text style={styles.headerSubtitle}>טעינת ההודעות נכשלה. משכו לרענון.</Text>}
             {!!unread && <Text style={styles.headerSubtitle}>{unread} התראות אישיות חדשות</Text>}
             {noticeError && <Text style={styles.headerSubtitle}>טעינת ההתראות נכשלה. משכו לרענון.</Text>}
             {notices.map(notice => (
               <TouchableOpacity key={notice.id} style={styles.card} onPress={() => openNotice(notice)}>
-                <Text style={styles.cardText}>{notice.status === 'pending' ? '● ' : ''}{notice.title}</Text>
+                <Text style={styles.cardText}>{notice.status === 'pending' ? '● ' : ''}{notice.title || 'עדכון שיעור'}</Text>
                 <Text style={styles.cardText}>{notice.content}</Text>
+                <Text style={styles.cardDate}>{new Date(notice.createdAt).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem' })}</Text>
               </TouchableOpacity>
             ))}
           </>}
-          ListEmptyComponent={notices.length ? null :
+          ListEmptyComponent={notices.length || noticeError || notesError ? null :
             <View style={styles.emptyContainer}>
               <MaterialCommunityIcons name="bell-outline" size={60} color="#94A3B8" />
               <Text style={styles.emptyTitle}>אין עדכונים חדשים</Text>

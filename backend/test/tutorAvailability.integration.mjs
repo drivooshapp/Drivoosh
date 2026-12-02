@@ -83,7 +83,7 @@ try {
     assert.equal(await DateException.count({ where: { tutorId: tutor.tutorId } }), 1);
     assert.equal((await remove(date(1))).status, 200);
     assert.ok((await slots(date(1))).data.length);
-    assert.equal(await Notification.count({ where: { tutorId: tutor.tutorId, bookingId: first.data.booking.id } }), 0);
+    assert.equal(await Notification.count({ where: { tutorId: tutor.tutorId, bookingId: first.data.booking.id, type: 'AVAILABILITY_CANCELLATION' } }), 0);
 
     const keep = current.workingDays.filter(day => day !== dayOf(date(2)));
     await save({ kind: 'week', days: keep });
@@ -124,16 +124,18 @@ try {
     assert.equal((await old.reload()).status, 'confirmed');
     assert.equal((await cancelledEarlier.reload()).status, 'cancelled');
     const inbox = (await call('GET', '/notification/student', student.token)).data;
-    assert.equal(inbox.unread, 3);
-    assert.equal(new Set(inbox.notifications.map(item => item.bookingId)).size, 3);
-    assert.equal(new Set(inbox.notifications.map(item => item.title)).size, 2);
-    assert.equal((await call('GET', '/notification/student', unaffected.token)).data.unread, 0);
-    const readPath = '/notification/student/' + inbox.notifications[0].id + '/read';
+    const cancellations = inbox.notifications.filter(item => item.type === 'AVAILABILITY_CANCELLATION');
+    assert.equal(cancellations.length, 3);
+    assert.equal(new Set(cancellations.map(item => item.bookingId)).size, 3);
+    assert.equal(new Set(cancellations.map(item => item.title)).size, 2);
+    assert.equal((await call('GET', '/notification/student', unaffected.token)).data.notifications
+        .some(item => item.type === 'AVAILABILITY_CANCELLATION'), false);
+    const readPath = '/notification/student/' + cancellations[0].id + '/read';
     assert.equal((await call('PUT', readPath, unaffected.token)).status, 404);
     assert.equal((await call('PUT', readPath, student.token)).status, 204);
-    assert.equal((await call('GET', '/notification/student', student.token)).data.unread, 2);
+    assert.equal((await call('GET', '/notification/student', student.token)).data.unread, inbox.unread - 1);
     assert.equal((await call('POST', '/notification/student', student.token, { bookingId: old.id })).status, 404);
-    assert.equal((await call('GET', '/notification/notifications', tutor.token)).data.notifications.some(row => row.bookingId), false);
+    assert.equal((await call('GET', '/notification/notifications', tutor.token)).data.notifications.some(row => row.type === 'AVAILABILITY_CANCELLATION'), false);
     await save({ kind: 'week', days: current.workingDays });
     assert.equal((await pending.reload()).status, 'cancelled');
 

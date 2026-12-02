@@ -1,7 +1,8 @@
 import { formatAddress } from '../../utils/address';
 import { calendarDate, lessonDay } from '../../utils/lessonTime';
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, FlatList, Image, RefreshControl, TouchableOpacity } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import React, { useState, useCallback, useRef } from 'react';
+import { Alert, View, Text, StyleSheet, FlatList, Image, RefreshControl, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import apiClient from '@/src/api/apiClient';
 import HistoryFilters from '../../components/HistoryFilters';
@@ -25,7 +26,7 @@ interface HistoryLesson {
   };
 }
 
-export default function AllHistoryScreen({ navigation }: any) {
+export default function AllHistoryScreen({ navigation, route }: any) {
   const [history, setHistory] = useState<HistoryLesson[]>([]);
   const [filteredHistory, setFilteredHistory] = useState<HistoryLesson[]>([]);
   const [loading, setLoading] = useState(true);
@@ -40,23 +41,39 @@ export default function AllHistoryScreen({ navigation }: any) {
   const [tempDate, setTempDate] = useState('');
   const [tempPaid, setTempPaid] = useState<'all' | 'paid' | 'unpaid'>('all');
 
+  const sequence = useRef(0);
+  const alertBookingId = route.params?.alertBookingId;
   const fetchHistory = async () => {
+    const request = ++sequence.current;
     try {
       const response = await apiClient.get('tutor/allHistory');
-      const lessons = response.data.history;
+      if (request !== sequence.current) return;
+      const lessons: HistoryLesson[] = response.data.history;
+      if (alertBookingId) {
+        lessons.sort((a, b) => Number(b.id === alertBookingId) - Number(a.id === alertBookingId));
+        if (!lessons.some(lesson => lesson.id === alertBookingId)) Alert.alert('היסטוריית שיעורים', 'השיעור אינו זמין עוד.');
+        setSearchName(''); setSearchCity(''); setSearchDate(''); setPaidStatus('all');
+        setHistory(lessons);
+        setFilteredHistory(lessons);
+        return;
+      }
 
       setHistory(lessons);
       applyClientFilters(lessons, searchName, searchCity, searchDate, paidStatus);
-    } catch (error) {
+    } catch {
+      if (request === sequence.current && alertBookingId) Alert.alert('היסטוריית שיעורים', 'לא ניתן לטעון את פרטי השיעור.');
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (request === sequence.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   };
 
-  useEffect(() => {
-    fetchHistory();
-  }, []);
+  useFocusEffect(useCallback(() => {
+    void fetchHistory();
+    return () => { sequence.current++; };
+  }, [alertBookingId]));
 
   const applyClientFilters = (data: HistoryLesson[], name: string, city: string, date: string, paid: string) => {
     let updated = [...data];

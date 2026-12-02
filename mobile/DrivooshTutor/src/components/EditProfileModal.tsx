@@ -1,5 +1,7 @@
-import React from 'react';
-import { Modal, View, Text, TouchableOpacity, ScrollView, TextInput, ActivityIndicator, Platform, StyleSheet, KeyboardTypeOptions } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import ProfileEditField from './ProfileEditField';
+import { searchCities } from '../utils/citySearch';
+import { Modal, View, Text, TouchableOpacity, ScrollView, KeyboardAvoidingView, ActivityIndicator, Platform, StyleSheet, KeyboardTypeOptions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 
@@ -40,19 +42,21 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     formatRequiredTime,
     DateTimePickerModalComponent: DateTimePickerModal,
 }) => {
+    const [suggestCities, setSuggestCities] = useState(false);
+    useEffect(() => { if (!isVisible) setSuggestCities(false); }, [isVisible]);
+    const cities = suggestCities ? searchCities(tempProfile.city ?? '') : [];
     return (
-        <Modal visible={isVisible} animationType="fade" transparent={true} statusBarTranslucent>
-            <View style={styles.modalOverlay}>
+        <Modal visible={isVisible} animationType="fade" transparent={true} statusBarTranslucent onRequestClose={onClose}>
+            <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
                 <View style={styles.modalContent}>
                     <Text style={styles.modalHeader}>עדכון פרטים</Text>
-                    <ScrollView style={{ maxHeight: 450 }} showsVerticalScrollIndicator={false}>
+                    <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none" showsVerticalScrollIndicator={false}>
                         {[
                             { key: 'firstName', placeholder: 'שם פרטי', keyboard: 'default' },
                             { key: 'lastName', placeholder: 'שם משפחה', keyboard: 'default' },
                             { key: 'identityNumber', placeholder: 'מספר זהות', keyboard: 'phone-pad' },
                             { key: 'phoneNumber', placeholder: 'טלפון', keyboard: 'phone-pad' },
                             { key: 'city', placeholder: 'עיר', keyboard: 'default' },
-                            { key: 'street', placeholder: 'רחוב', keyboard: 'default' },
                             { key: 'experienceYears', placeholder: 'מספר שנות ניסיון', keyboard: 'number-pad' },
                             { key: 'carModel', placeholder: 'דגם רכב', keyboard: 'default' },
                             { key: 'pricePerLesson', placeholder: 'מחיר לשיעור (₪)', keyboard: 'number-pad' },
@@ -95,7 +99,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                                                 </Text>
                                             </TouchableOpacity>
                                         ) : (
-                                            <TextInput
+                                            <ProfileEditField
                                                 style={[
                                                     styles.modalInput,
                                                     {
@@ -114,7 +118,9 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                                                 value={tempProfile[field.key] !== undefined && tempProfile[field.key] !== null ? String(tempProfile[field.key]) : ''}
                                                 keyboardType={field.keyboard as KeyboardTypeOptions}
                                                 multiline={field.multiline}
+                                                onFocus={() => setSuggestCities(false)}
                                                 onChangeText={(val) => {
+                                                    if (field.key === 'city') setSuggestCities(true);
                                                     if (errors[field.key]) {
                                                         setErrors((prev: any) => { const copy = { ...prev }; delete copy[field.key]; return copy; });
                                                     }
@@ -123,6 +129,15 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                                             />
                                         )}
                                     </View>
+                                    {field.key === 'city' && cities.map(city => (
+                                        <TouchableOpacity key={city.code} accessibilityRole="button" style={styles.citySuggestion} onPress={() => {
+                                            setTempProfile({ ...tempProfile, city: city.label });
+                                            setErrors((prev: any) => ({ ...prev, city: undefined }));
+                                            setSuggestCities(false);
+                                        }}>
+                                            <Text style={styles.cityText}>{city.label}</Text>
+                                        </TouchableOpacity>
+                                    ))}
                                     {errors[field.key] ? (
                                         <Text style={styles.errorText}>{errors[field.key]}</Text>
                                     ) : null}
@@ -192,7 +207,6 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                                 buttonTextColorIOS="#00C2E8"
                             />
                         )}
-                    </ScrollView>
 
                     <TouchableOpacity
                         style={[styles.saveBtn, loading && { opacity: 0.7 }, { marginTop: 15 }]}
@@ -205,15 +219,18 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                     <TouchableOpacity onPress={onClose}>
                         <Text style={styles.cancelText}>ביטול</Text>
                     </TouchableOpacity>
+                    </ScrollView>
                 </View>
-            </View>
+            </KeyboardAvoidingView>
         </Modal>
     );
 };
 
 const styles = StyleSheet.create({
+    citySuggestion: { minHeight: 44, justifyContent: 'center', borderBottomColor: '#eee', borderBottomWidth: 1, paddingHorizontal: 10 },
+    cityText: { color: '#333', textAlign: 'right', writingDirection: 'rtl' },
     modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' },
-    modalContent: { backgroundColor: '#fff', width: '85%', borderRadius: 15, padding: 25, elevation: 10 },
+    modalContent: { backgroundColor: '#fff', width: '85%', maxHeight: '90%', borderRadius: 15, padding: 25, elevation: 10 },
     modalHeader: { fontSize: 18, fontWeight: 'bold', marginBottom: 20, textAlign: 'center' },
     modalInputWrapper: { flexDirection: 'row', alignItems: 'center', borderBottomColor: '#d7d7d7', borderBottomWidth: 1.5, marginBottom: 15, paddingHorizontal: 5 },
     modalInput: { flex: 1, paddingVertical: 8, textAlign: 'right', fontSize: 15, color: '#333' },

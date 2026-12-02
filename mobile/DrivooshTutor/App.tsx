@@ -2,11 +2,11 @@ import { clearSession, getSessionToken, onSessionCleared } from './src/api/sessi
 import 'react-native-gesture-handler';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useState, useCallback } from 'react';
-import { Image, StatusBar, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { AppState, Image, StatusBar, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import apiClient from './src/api/apiClient';
-import { createDrawerNavigator, DrawerContentScrollView, DrawerItem, DrawerItemList, } from '@react-navigation/drawer';
+import { createDrawerNavigator, DrawerContentScrollView, DrawerItem, DrawerItemList, useDrawerStatus } from '@react-navigation/drawer';
 import { DrawerActions, NavigationContainer, StackActions, useNavigation, useFocusEffect } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import LoadingScreen from './src/components/LoadingScreen';
@@ -85,6 +85,9 @@ const HeaderAvatar = ({ userData }: any) => {
 };
 
 function CustomDrawerContent(props: any) {
+    const status = useDrawerStatus();
+    const refresh = props.refreshInbox;
+    useEffect(() => { if (status === 'open') void refresh(); }, [status, refresh]);
     return (
         <SafeAreaView style={{ flex: 1 }} edges={['top']}>
             <DrawerContentScrollView {...props} contentContainerStyle={{ flex: 1 }}>
@@ -106,46 +109,33 @@ function DrawerNavigator({ onLogout, userData: initialUserData }: any) {
     const [unreadCount, setUnreadCount] = useState(0);
     const [userData, setUserData] = useState(initialUserData);
 
-    // useFocusEffect(
-    //     useCallback(() => {
-    //         const fetchBadgeCount = async () => {
-    //             try {
-    //                 const res = await apiClient.get('/notification/notifications');
-    //                 const allNotifications = res.data.notifications || [];
-    //                 const pendingOnly = allNotifications.filter((n: any) => n.status === 'pending');
-    //                 setUnreadCount(pendingOnly.length);
-    //             } catch (error) {
-    //                 console.log('Error fetching badge count:', error);
-    //             }
-    //         };
-    //         fetchBadgeCount();
-    //     }, [])
-    // );
-
-    useFocusEffect(
-        useCallback(() => {
-            const fetchDrawerData = async () => {
-                try {
-                    const name = await AsyncStorage.getItem('userName');
-                    const image = await AsyncStorage.getItem('profileImage');
-                    setUserData({ name, image });
-
-                    const res = await apiClient.get('/notification/notifications');
-                    const allNotifications = res.data.notifications || [];
-                    const pendingOnly = allNotifications.filter((n: any) => n.status === 'pending');
-                    setUnreadCount(pendingOnly.length);
-                } catch (error) {
-                    console.log('Error refreshing drawer data:', error);
-                }
-            };
-
-            fetchDrawerData();
-        }, [])
-    );
+    const sequence = useRef(0);
+    const refreshInbox = useCallback(async () => {
+        const request = ++sequence.current;
+        try {
+            const { data } = await apiClient.get('/notification/notifications');
+            if (request === sequence.current && typeof data.unread === 'number') setUnreadCount(data.unread);
+        } catch {
+            // Keep the last successful count until the next refresh.
+        }
+    }, []);
+    useFocusEffect(useCallback(() => {
+        void refreshInbox();
+        const loadUser = async () => {
+            const name = await AsyncStorage.getItem('userName');
+            const image = await AsyncStorage.getItem('profileImage');
+            setUserData({ name, image });
+        };
+        void loadUser();
+        const subscription = AppState.addEventListener('change', state => {
+            if (state === 'active') void refreshInbox();
+        });
+        return () => { sequence.current++; subscription.remove(); };
+    }, [refreshInbox]));
 
     return (
         <Drawer.Navigator
-            drawerContent={(props) => <CustomDrawerContent {...props} onLogout={onLogout} />}
+            drawerContent={(props) => <CustomDrawerContent {...props} onLogout={onLogout} refreshInbox={refreshInbox} />}
             screenOptions={({ navigation }) => ({
                 drawerStyle: {
                     width: 300,
