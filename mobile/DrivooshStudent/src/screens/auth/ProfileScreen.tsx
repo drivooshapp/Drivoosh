@@ -1,3 +1,4 @@
+import { displayProfileValue, profileText } from '../../utils/profileDisplay';
 import ProfileEditField from '@/src/components/ProfileEditField';
 import GoogleAuthButton from '@/src/components/GoogleAuthButton';
 import AddressPicker from '@/src/components/AddressPicker';
@@ -38,7 +39,7 @@ interface UserProfile {
 
 interface InputFieldProps {
     label: string;
-    value: string;
+    value: unknown;
     editable?: boolean;
 }
 
@@ -389,15 +390,15 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
 
                 <View style={styles.imageSection}>
                     <View style={styles.imageContainer}>
-                        {profile.profileImage ? (
+                        {profileText(profile.profileImage) ? (
                             <Image
-                                source={{ uri: profile.profileImage }}
+                                source={{ uri: profileText(profile.profileImage) }}
                                 style={styles.profileImage}
                             />
                         ) : (
                             <View style={[styles.profileImage, styles.initialsContainer]}>
                                 <Text style={styles.initialsText}>
-                                    {profile.firstName ? profile.firstName.charAt(0).toUpperCase() : ''}
+                                    {profileText(profile.firstName)?.charAt(0).toUpperCase() ?? '?'}
                                 </Text>
                             </View>
                         )}
@@ -437,7 +438,7 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
 
                     <Text style={[styles.sectionTitle]}>כתובת</Text>
 
-                    <InputField label="כתובת" value={fullAddress(profile.city, profile.street)} editable={false} />
+                    <InputField label="כתובת" value={fullAddress(profileText(profile.city), profileText(profile.street))} editable={false} />
                 </View>
 
                 <View style={styles.footerSection}>
@@ -477,7 +478,7 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
 const InputField: React.FC<InputFieldProps> = ({ label, value, editable }) => (
     <View style={styles.rowContainer}>
         <Text style={styles.labelText}>{label}</Text>
-        <Text style={styles.valueInput}>{value}</Text>
+        <Text style={styles.valueInput}>{displayProfileValue(value)}</Text>
     </View>
 );
 

@@ -124,6 +124,10 @@ try {
     const goalNotice = (await find(tutor, 'tutor', 'PENDING_LESSON_FORM', firstGoals.id))[0];
     assert.ok(goalNotice);
     assert.equal((await send('PUT', '/notification/notifications/' + goalNotice.id + '/read', tutor.token)).status, 204);
+    assert.equal((await send('GET', '/goalForm/goalsForm/' + student.id, tutor.token)).status, 200);
+    assert.equal((await send('POST', '/goalForm/lessonPractice', tutor.token, {
+        studentId: student.id, bookingId: firstGoals.id, isChecked: false,
+    })).status, 400);
     assert.equal((await find(tutor, 'tutor', 'PENDING_LESSON_FORM', firstGoals.id))[0].status, 'pending');
     assert.equal((await choose(other.tutorId)).status, 400);
     assert.equal((await choose(other.tutorId)).status, 400);

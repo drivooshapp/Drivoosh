@@ -1,3 +1,4 @@
+import { displayMinutes, displayProfileValue, profileNumber, profileText } from '../../utils/profileDisplay';
 import TutorAvailability from '@/src/components/TutorAvailability';
 import GoogleAuthButton from '@/src/components/GoogleAuthButton';
 import { clearSession } from '../../api/session';
@@ -31,12 +32,12 @@ interface UserProfile {
     bio: string;
     workStartHour: string;
     workEndHour: string;
-    BufferTime: string;
+    BufferTime: number | null;
 }
 
 interface InputFieldProps {
     label: string;
-    value: string;
+    value: unknown;
     editable?: boolean;
 }
 
@@ -191,7 +192,15 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
             if (!tempProfile.identityNumber?.trim()) newErrors.identityNumber = 'מספר זהות הוא שדה חובה';
             if (!tempProfile.city?.trim()) newErrors.city = 'עיר היא שדה חובה';
             if (!tempProfile.carModel?.trim()) newErrors.carModel = 'דגם רכב הוא שדה חובה';
-            if (!tempProfile.pricePerLesson) newErrors.pricePerLesson = 'מחיר לשיעור הוא שדה חובה';
+            if (profileNumber(tempProfile.pricePerLesson) === undefined) newErrors.pricePerLesson = 'מחיר לשיעור הוא שדה חובה';
+            const experienceYears = profileNumber(tempProfile.experienceYears);
+            if (profileText(tempProfile.experienceYears) && experienceYears === undefined) {
+                newErrors.experienceYears = 'יש להזין מספר שנות ניסיון תקין';
+            }
+            const lessonDuration = profileNumber(tempProfile.lessonDuration);
+            if (profileText(tempProfile.lessonDuration) && lessonDuration === undefined) {
+                newErrors.lessonDuration = 'יש להזין משך שיעור תקין';
+            }
 
             const phoneResult = validateAndFormatPhone(tempProfile.phoneNumber);
             if (!phoneResult.isValid) newErrors.phoneNumber = phoneResult.error || 'מספר טלפון לא תקין';
@@ -212,9 +221,10 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                 phoneNumber: phoneResult.formatted,
                 carModel: tempProfile.carModel?.trim(),
                 pricePerLesson: Number(tempProfile.pricePerLesson),
-                lessonDuration: tempProfile.lessonDuration ? Number(tempProfile.lessonDuration) : 45,
-                experienceYears: tempProfile.experienceYears ? Number(tempProfile.experienceYears) : 0,
-                BufferTime: Number(tempProfile.BufferTime ?? 15),
+                lessonDuration,
+                experienceYears: experienceYears ??
+                    (profileNumber(profile?.experienceYears) !== undefined ? null : undefined),
+                BufferTime: profileNumber(tempProfile.BufferTime),
                 bio: tempProfile.bio?.trim()
             };
 
@@ -259,6 +269,13 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
     if (fetching) return <LoadingScreen />;
     if (!profile) return null;
 
+    const price = profileNumber(profile.pricePerLesson);
+    const startHour = profileText(profile.workStartHour);
+    const endHour = profileText(profile.workEndHour);
+    const hours = startHour || endHour
+        ? `${displayProfileValue(startHour)} – ${displayProfileValue(endHour)}`
+        : displayProfileValue(undefined);
+
     return (
         <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -271,12 +288,12 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
 
                 <View style={styles.imageSection}>
                     <View style={styles.imageContainer}>
-                        {profile.profileImage ? (
-                            <Image source={{ uri: profile.profileImage }} style={styles.profileImage} />
+                        {profileText(profile.profileImage) ? (
+                            <Image source={{ uri: profileText(profile.profileImage) }} style={styles.profileImage} />
                         ) : (
                             <View style={[styles.profileImage, styles.initialsContainer]}>
                                 <Text style={styles.initialsText}>
-                                    {profile.firstName ? profile.firstName.charAt(0).toUpperCase() : ''}
+                                    {profileText(profile.firstName)?.charAt(0).toUpperCase() ?? '?'}
                                 </Text>
                             </View>
                         )}
@@ -307,15 +324,16 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
                     <InputField label="עיר" value={profile.city || ''} />
 
                     <Text style={styles.sectionTitle}>פרופיל מקצועי</Text>
-                    <InputField label="שנות ניסיון" value={profile.experienceYears !== undefined ? String(profile.experienceYears) : '0'} />
-                    <InputField label="דגם רכב" value={profile.carModel || 'טרם עודכן'} />
-                    <InputField label="מחיר לשיעור" value={profile.pricePerLesson ? `₪${profile.pricePerLesson}` : 'טרם עודכן'} />
-                    <InputField label="משך שיעור" value={profile.lessonDuration ? `${profile.lessonDuration} דקות` : '45 דקות'} />
-                    <InputField label="שעות עבודה" value={`${profile.workStartHour || '08:00'} - ${profile.workEndHour || '20:00'}`} />
-                    <TutorAvailability hours={`${profile.workStartHour || '08:00'} - ${profile.workEndHour || '20:00'}`}
+                    <InputField label="שנות ניסיון" value={profileNumber(profile.experienceYears)} />
+                    <InputField label="דגם רכב" value={profile.carModel} />
+                    <InputField label="מחיר לשיעור" value={price === undefined ? undefined : `₪${price}`} />
+                    <InputField label="משך שיעור" value={displayMinutes(profile.lessonDuration)} />
+                    <InputField label="אודות" value={profile.bio} />
+
+                    <TutorAvailability
+                        hours={hours}
+                        buffer={displayMinutes(profile.BufferTime)}
                         openMessages={draft => navigation.navigate('Messagges', { draft })} />
-                    <InputField label="מרווח בין שיעורים" value={profile.BufferTime || '15'} />
-                    <InputField label="אודות" value={profile.bio || 'אין פירוט'} />
                 </View>
 
                 <View style={styles.footerSection}>
@@ -380,7 +398,7 @@ const ProfileScreen: React.FC<any> = ({ onSetupComplete, onLogout }) => {
 const InputField: React.FC<InputFieldProps> = ({ label, value }) => (
     <View style={styles.rowContainer}>
         <Text style={styles.labelText}>{label}</Text>
-        <Text style={styles.valueInput}>{value}</Text>
+        <Text style={styles.valueInput}>{displayProfileValue(value)}</Text>
     </View>
 );
 

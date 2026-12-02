@@ -1,3 +1,4 @@
+import { presentNotifications } from '../../utils/notificationPresentation';
 import { formatAddress } from '../../utils/address';
 import { calendarDate, jerusalemClock, lessonDay, lessonInstant } from '../../utils/lessonTime';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
@@ -93,7 +94,7 @@ export default function HomeScreen({ navigation }: any) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [tutor, setTutor] = useState<TutorData | null>(null);
-  const [notificationCount, setNotificationCount] = useState<number | null>(null);
+  const [notificationCount, setNotificationCount] = useState<{ unread: number; pendingActions: number } | null>(null);
   const [notificationError, setNotificationError] = useState(false);
   const dashboardSequence = useRef(0);
   const progressAnim = useRef(new Animated.Value(0)).current;
@@ -145,7 +146,8 @@ export default function HomeScreen({ navigation }: any) {
     if (request !== dashboardSequence.current) return;
     if (dashboard.status === 'fulfilled') setTutor(dashboard.value.data.tutor);
     if (inbox.status === 'fulfilled') {
-      setNotificationCount(inbox.value.data.unread);
+      const { unread, pendingActions } = presentNotifications(inbox.value.data.notifications);
+      setNotificationCount({ unread, pendingActions });
       setNotificationError(false);
     } else setNotificationError(true);
     setLoading(false);
@@ -250,7 +252,8 @@ export default function HomeScreen({ navigation }: any) {
 
   const status = getStatusDetails(percent);
 
-  const totalPendingNotificationsCount = notificationCount ?? 0;
+  const unread = notificationCount?.unread ?? 0;
+  const pendingActions = notificationCount?.pendingActions ?? 0;
 
   if (loading) return <LoadingScreen />;
 
@@ -399,7 +402,7 @@ export default function HomeScreen({ navigation }: any) {
       )}
 
       {notificationError && <Text style={styles.alertText}>לא ניתן לרענן התראות כרגע</Text>}
-      {totalPendingNotificationsCount > 0 && (
+      {(unread > 0 || pendingActions > 0) && (
         <>
           <Text style={styles.sectionLabel}>התראות</Text>
           <TouchableOpacity
@@ -408,7 +411,7 @@ export default function HomeScreen({ navigation }: any) {
             onPress={() => navigation?.navigate('Alerts')}
           >
             <Ionicons name="notifications-outline" size={16} color="#00C2E8" />
-            <Text style={styles.alertText}>{totalPendingNotificationsCount}  התראות חדשות</Text>
+            <Text style={styles.alertText}>{unread} התראות חדשות · {pendingActions} פעולות לטיפול</Text>
             <Ionicons name="chevron-back" size={14} color="#64748B" />
           </TouchableOpacity>
         </>

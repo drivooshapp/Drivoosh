@@ -1,3 +1,4 @@
+import { presentNotifications } from './src/utils/notificationPresentation';
 import { clearSession, getSessionToken, onSessionCleared } from './src/api/session';
 import 'react-native-gesture-handler';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -114,7 +115,7 @@ function DrawerNavigator({ onLogout, userData: initialUserData }: any) {
         const request = ++sequence.current;
         try {
             const { data } = await apiClient.get('/notification/notifications');
-            if (request === sequence.current && typeof data.unread === 'number') setUnreadCount(data.unread);
+            if (request === sequence.current) setUnreadCount(presentNotifications(data.notifications).unread);
         } catch {
             // Keep the last successful count until the next refresh.
         }

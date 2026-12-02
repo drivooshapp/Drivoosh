@@ -1,3 +1,4 @@
+import { isActionNotice, presentNotifications } from '../../utils/notificationPresentation';
 import React, { useState, useCallback, useRef } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { Alert, AppState, StyleSheet, Text, View, ScrollView, RefreshControl, TouchableOpacity } from 'react-native';
@@ -7,7 +8,6 @@ import LoadingScreen from '@/src/components/LoadingScreen';
 
 
 const goalTypes = ['PENDING_LESSON_FORM', 'STUDENT_QUIT_PENDING_GOALS'];
-const actionTypes = ['BOOKING_REQUESTED', ...goalTypes];
 
 interface NotificationItem {
   id: string;
@@ -28,7 +28,6 @@ export default function AlertsScreen({ navigation }: any) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(false);
-  const [unread, setUnread] = useState<number | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const sequence = useRef(0);
 
@@ -38,7 +37,6 @@ export default function AlertsScreen({ navigation }: any) {
       const { data } = await apiClient.get('/notification/notifications');
       if (request !== sequence.current) return;
       setNotifications(data.notifications);
-      setUnread(data.unread);
       setError(false);
     } catch {
       if (request === sequence.current) setError(true);
@@ -95,6 +93,8 @@ export default function AlertsScreen({ navigation }: any) {
     }
   };
 
+  const { active, unread, pendingActions } = presentNotifications(notifications);
+
   if (loading) return <LoadingScreen />;
 
   return (
@@ -119,16 +119,16 @@ export default function AlertsScreen({ navigation }: any) {
           <Text style={styles.welcomeTitle}>התראות המערכת</Text>
           <Text style={styles.welcomeSub}>כל העדכונים והפעולות הממתינים לטיפולך</Text>
         </View>
-        {unread !== null && unread > 0 && (
+        {(unread > 0 || pendingActions > 0) && (
           <View style={styles.counterBadge}>
-            <Text style={styles.counterText}>{unread}</Text>
+            <Text style={styles.counterText}>{unread} לא נקראו · {pendingActions} לטיפול</Text>
           </View>
         )}
       </View>
 
       {error && <Text style={styles.alertText}>לא ניתן לרענן התראות. נסו שוב.</Text>}
-      {notifications.length > 0 ? (
-        notifications.map((item) => (
+      {active.length > 0 ? (
+        active.map((item) => (
           <TouchableOpacity
             key={item.id}
             style={styles.alertCard}
@@ -146,7 +146,7 @@ export default function AlertsScreen({ navigation }: any) {
               <View style={{ flex: 1 }}>
                 <Text style={styles.alertText}>{!item.readAt && item.status === 'pending' ? '● ' : ''}{item.title ?? (goalTypes.includes(item.type) ? 'עדכון מטרות' : 'התראת מערכת')}</Text>
                 <Text style={styles.alertText}>{item.content}</Text>
-                {actionTypes.includes(item.type) && <Text style={styles.dateText}>{item.status === 'pending' ? 'ממתין לטיפול' : 'טופל'}</Text>}
+                {isActionNotice(item) && <Text style={styles.dateText}>ממתין לטיפול</Text>}
               </View>
             </View>
           </TouchableOpacity>
