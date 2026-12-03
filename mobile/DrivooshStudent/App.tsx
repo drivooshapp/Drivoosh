@@ -1,7 +1,8 @@
+import { StudentInboxProvider, useStudentInbox } from './src/api/studentInbox';
 import { clearSession, getSessionToken, onSessionCleared } from './src/api/session';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createDrawerNavigator, DrawerContentScrollView, DrawerItem, DrawerItemList } from '@react-navigation/drawer';
+import { createDrawerNavigator, DrawerContentScrollView, DrawerItem, DrawerItemList, useDrawerStatus } from '@react-navigation/drawer';
 import { NavigationContainer, NavigationIndependentTree, useNavigation } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import React, { useEffect, useState } from 'react';
@@ -63,6 +64,9 @@ const HeaderAvatar = ({ userData }: any) => {
 };
 
 function CustomDrawerContent(props: any) {
+  const { refresh } = useStudentInbox();
+  const status = useDrawerStatus();
+  useEffect(() => { if (status === 'open') void refresh(); }, [refresh, status]);
   return (
     <SafeAreaView style={{ flex: 1 }} edges={['top']}>
       <DrawerContentScrollView {...props} contentContainerStyle={{ flex: 1 }}>
@@ -81,6 +85,7 @@ function CustomDrawerContent(props: any) {
 }
 
 function DrawerNavigator({ onLogout, userData }: any) {
+  const { total } = useStudentInbox();
 
   return (
     <Drawer.Navigator
@@ -173,7 +178,32 @@ function DrawerNavigator({ onLogout, userData }: any) {
         component={MessagesScreen}
         options={{
           title: 'הודעות מהמורה',
-          drawerLabel: 'הודעות מהמורה',
+          drawerLabel: () => (
+            <View style={{
+              flexDirection: 'row-reverse',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              width: '100%',
+              paddingLeft: 8
+            }}>
+              <Text style={{ fontSize: 18, color: '#333', textAlign: 'right' }}>הודעות מהמורה</Text>
+              {total > 0 && (
+                <View style={{
+                  backgroundColor: '#b7b6b6',
+                  borderRadius: 8,
+                  minWidth: 22,
+                  height: 22,
+                  paddingHorizontal: 6,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}>
+                  <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700', lineHeight: 14 }}>
+                    {total}
+                  </Text>
+                </View>
+              )}
+            </View>
+          ),
           drawerIcon: ({ color }) => <Ionicons name="chatbubble-outline" size={22} color={color} />
         }}
       />
@@ -202,6 +232,7 @@ function DrawerNavigator({ onLogout, userData }: any) {
 
 export default function App() {
   const [isLoading, setIsLoading] = useState(true);
+  const [inboxAccount, setInboxAccount] = useState<{ id: string; token: string } | null>(null);
   const [userToken, setUserToken] = useState<string | null>(null);
   const [isSetupComplete, setIsSetupComplete] = useState<boolean>(false);
   const [userName, setUserName] = useState<string | null>(null);
@@ -213,6 +244,7 @@ export default function App() {
       const profileImage = await AsyncStorage.getItem('profileImage');
 
       if (!token) {
+        setInboxAccount(null);
         setUserToken(null);
         setIsSetupComplete(false);
         setIsLoading(false);
@@ -220,11 +252,12 @@ export default function App() {
       }
 
       setUserToken(token);
-
       if (profileImage) setProfileImage(profileImage);
 
       const response = await apiClient.get('/student/myProfile');
       const user = response.data;
+      if (token !== await getSessionToken()) return;
+      setInboxAccount({ id: user.id, token });
 
       const setupComplete = user.isSetupComplete === true;
 
@@ -273,6 +306,7 @@ export default function App() {
 
   useEffect(() => {
     const unsubscribe = onSessionCleared(() => {
+            setInboxAccount(null);
             setUserToken(null);
             setUserName(null);
             setProfileImage(null);
@@ -307,18 +341,20 @@ export default function App() {
                     options={{ headerShown: false }}
                   />
                 </>
-              ) : !isSetupComplete ? (
+              ) : !isSetupComplete || inboxAccount?.token !== userToken ? (
                 <Stack.Screen name="Profile">
                   {(props) => <ProfileScreen {...props} onSetupComplete={checkLoginStatus} />}
                 </Stack.Screen>
               ) : (
                 <Stack.Screen name="MainApp">
                   {(props) => (
-                    <DrawerNavigator
-                      {...props}
-                      onLogout={handleLogout}
-                      userData={{ name: userName, image: profileImage }}
-                    />
+                    <StudentInboxProvider key={userToken} studentId={inboxAccount.id}>
+                      <DrawerNavigator
+                        {...props}
+                        onLogout={handleLogout}
+                        userData={{ name: userName, image: profileImage }}
+                      />
+                    </StudentInboxProvider>
                   )}
                 </Stack.Screen>
               )}
