@@ -1,3 +1,4 @@
+import { displayMinutes, profileText } from '../utils/profileDisplay';
 import React, { useEffect, useState } from 'react';
 import ProfileEditField from './ProfileEditField';
 import { searchCities } from '../utils/citySearch';
@@ -93,9 +94,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                                                     color: tempProfile.BufferTime !== undefined && tempProfile.BufferTime !== null ? '#333' : '#BDBDBD',
                                                     fontSize: 16
                                                 }}>
-                                                    {tempProfile.BufferTime !== undefined && tempProfile.BufferTime !== null
-                                                        ? (tempProfile.BufferTime === 0 ? 'ללא הפסקה' : `${tempProfile.BufferTime} דקות`)
-                                                        : 'לחץ לבחירת מרווח זמן'}
+                                                    {displayMinutes(tempProfile.BufferTime)}
                                                 </Text>
                                             </TouchableOpacity>
                                         ) : (
@@ -103,7 +102,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                                                 style={[
                                                     styles.modalInput,
                                                     {
-                                                        color: (String(tempProfile[field.key] || '')).trim() ? '#333' : '#BDBDBD',
+                                                        color: profileText(tempProfile[field.key]) ? '#333' : '#BDBDBD',
                                                         textAlign: 'right'
                                                     },
                                                     isBio && {

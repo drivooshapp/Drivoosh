@@ -13,7 +13,7 @@ type Preview = {
     affected: { id: string; status: 'confirmed' | 'pending'; date: string; startTime: string; endTime: string; studentName: string }[];
 };
 
-export default function TutorAvailability({ hours, openMessages }: { hours: string; openMessages: (draft: string) => void }) {
+export default function TutorAvailability({ hours, buffer, openMessages }: { hours: string; buffer: string; openMessages: (draft: string) => void }) {
     const [settings, setSettings] = useState<Settings | null>(null);
     const [days, setDays] = useState<number[]>([]);
     const [date, setDate] = useState('');
@@ -125,9 +125,14 @@ export default function TutorAvailability({ hours, openMessages }: { hours: stri
 
     return (
         <View style={styles.section}>
-            <Text style={styles.heading}>ימי פעילות</Text>
+            <Text style={styles.heading}>זמינות ושעות פעילות</Text>
+            <View style={styles.details}>
+                <View style={styles.row}><Text style={styles.body}>שעות פעילות</Text><Text style={styles.body}>{hours}</Text></View>
+                <View style={styles.row}><Text style={styles.body}>מרווח בין שיעורים</Text><Text style={styles.body}>{buffer}</Text></View>
+            </View>
             {settings ? <>
-                <Text style={styles.body}>{settings.workingDays.length ? settings.workingDays.map(day => labels[day]).join(', ') + ' · ' + hours : 'אין ימי פעילות'}</Text>
+                <Text style={styles.subheading}>ימי פעילות שבועיים קבועים</Text>
+                <Text style={styles.body}>{settings.workingDays.length ? settings.workingDays.map(day => labels[day]).join(', ') : 'אין ימי פעילות'}</Text>
                 <View style={styles.days}>
                     {labels.map((label, day) => (
                         <TouchableOpacity key={label} disabled={busy} accessibilityRole="checkbox"
@@ -141,9 +146,11 @@ export default function TutorAvailability({ hours, openMessages }: { hours: stri
                 <TouchableOpacity disabled={busy || String(days) === String(settings.workingDays)} style={styles.action} onPress={saveWeek}>
                     <Text style={styles.actionText}>שמירת ימי פעילות</Text>
                 </TouchableOpacity>
-                <Text style={styles.heading}>ימים ללא פעילות</Text>
+                <View style={styles.divider} />
+                <Text style={styles.subheading}>תאריכים חסומים</Text>
+                {!settings.dates.length && <Text style={styles.empty}>אין תאריכים חסומים כרגע</Text>}
                 <TouchableOpacity disabled={busy} style={styles.action} onPress={() => setCalendar(true)}>
-                    <Text style={styles.actionText}>{date ? displayDate(date) : 'בחירת תאריך לחסימה'}</Text>
+                    <Text style={styles.actionText}>{date ? displayDate(date) : '+ הוספת תאריך לחסימה'}</Text>
                 </TouchableOpacity>
                 {!!nonWorking && <Text style={styles.body}>התאריך כבר אינו יום עבודה. אפשר לשמור החרגה גם אם ימי הפעילות ישתנו בעתיד.</Text>}
                 {!!date && <TouchableOpacity disabled={busy || settings.dates.includes(date)} style={styles.action}
@@ -209,11 +216,16 @@ export default function TutorAvailability({ hours, openMessages }: { hours: stri
 }
 
 const styles = StyleSheet.create({
-    section: { gap: 8, paddingVertical: 10 },
+    section: { gap: 9, marginTop: 24, padding: 14, borderWidth: 1, borderColor: '#E2E8F0',
+        borderRadius: 16, backgroundColor: '#F8FCFD' },
+    details: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#CBD5E1', paddingBottom: 6 },
+    divider: { height: StyleSheet.hairlineWidth, backgroundColor: '#CBD5E1' },
+    subheading: { fontSize: 14, fontWeight: '700', color: '#0F172A', textAlign: 'right' },
+    empty: { paddingVertical: 7, color: '#64748B', textAlign: 'right' },
     heading: { fontSize: 16, fontWeight: '700', color: '#0F172A', textAlign: 'right' },
     body: { color: '#334155', textAlign: 'right', writingDirection: 'rtl' },
     days: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6 },
-    day: { borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 12, padding: 9 },
+    day: { borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 9, paddingVertical: 6, paddingHorizontal: 8, backgroundColor: '#FFFFFF' },
     active: { backgroundColor: '#cffafe', borderColor: '#019cbb' },
     row: { flexDirection: 'row-reverse', justifyContent: 'space-between', paddingVertical: 8 },
     action: { minHeight: 44, justifyContent: 'center', alignItems: 'center' },
