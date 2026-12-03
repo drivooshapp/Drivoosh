@@ -1,4 +1,4 @@
-import { hasNewTutorNote } from '../../utils/tutorNoteRead';
+import { useStudentInbox } from '../../api/studentInbox';
 import { calendarDate, jerusalemClock, lessonDay, lessonInstant } from '../../utils/lessonTime';
 import LoadingScreen from '@/src/components/LoadingScreen';
 import ProgressCircle from '@/src/components/ProgressCircle';
@@ -56,11 +56,9 @@ const getDayName = (date: string) =>
   calendarDate(lessonDay(date)).toLocaleDateString('he-IL', { weekday: 'long', timeZone: 'UTC' });
 
 export default function HomeScreen({ navigation, route }: any) {
-  const notificationsSequence = useRef(0);
   const lessonSequence = useRef(0);
-  const [unread, setUnread] = useState<number | null>(null);
-  const [newTutorNote, setNewTutorNote] = useState(false);
-  const [inboxError, setInboxError] = useState(false);
+  const { personalUnread: unread, notesUnread, noticeError, notesError } = useStudentInbox();
+  const inboxError = noticeError || notesError;
   const [userId, setUserId] = useState<string | null>(null);
   const [userName, setUserName] = useState<string | null>('');
   const [tutorId, setTutorId] = useState('');
@@ -77,20 +75,6 @@ export default function HomeScreen({ navigation, route }: any) {
     setSelectedLesson(lesson);
     setModalVisible(true);
   };
-
-  const fetchInbox = useCallback(async () => {
-    const request = ++notificationsSequence.current;
-    const [inbox, notes] = await Promise.allSettled([
-      apiClient.get('/notification/student'), apiClient.get('/tutorNote/allNotes'),
-    ]);
-    const hasNote = notes.status === 'fulfilled'
-      ? await hasNewTutorNote(notes.value.data[0]).catch(() => null) : null;
-    if (request !== notificationsSequence.current) return;
-    if (inbox.status === 'fulfilled') setUnread(inbox.value.data.unread);
-    if (hasNote !== null) setNewTutorNote(hasNote);
-    else if (notes.status === 'rejected' && notes.reason?.response?.status === 403) setNewTutorNote(false);
-    setInboxError(inbox.status === 'rejected');
-  }, []);
 
   const alertBookingId = route.params?.alertBookingId;
   useFocusEffect(useCallback(() => {
@@ -174,12 +158,11 @@ export default function HomeScreen({ navigation, route }: any) {
   useFocusEffect(
     useCallback(() => {
       fetchData();
-      void fetchInbox();
       const subscription = AppState.addEventListener('change', state => {
-        if (state === 'active') { fetchData(); void fetchInbox(); }
+        if (state === 'active') fetchData();
       });
-      return () => { lessonSequence.current++; notificationsSequence.current++; subscription.remove(); };
-    }, [fetchInbox])
+      return () => { lessonSequence.current++; subscription.remove(); };
+    }, [])
   );
 
   useFocusEffect(useCallback(() => {
@@ -321,10 +304,15 @@ export default function HomeScreen({ navigation, route }: any) {
           </Section>
         )}
 
-        {((unread ?? 0) > 0 || newTutorNote || inboxError) && (
-          <TouchableOpacity style={styles.upcomingLessonRow} onPress={() => navigation.navigate('Messages')}>
-            <Text style={styles.upcomingTime}>{inboxError ? 'לא ניתן לרענן התראות כרגע' :
-              [unread ? `${unread} התראות חדשות` : '', newTutorNote ? 'הודעה חדשה מהמורה' : ''].filter(Boolean).join(' · ')}</Text>
+        {((unread ?? 0) > 0 || (notesUnread ?? 0) > 0 || inboxError) && (
+          <TouchableOpacity accessibilityRole="button" style={styles.inboxRow} onPress={() => navigation.navigate('Messages')}>
+            <Ionicons name="notifications-outline" color="#019cbb" size={20} />
+            <Text style={styles.inboxText}>{[
+              unread ? `${unread} התראות חדשות` : '',
+              notesUnread === 1 ? 'הודעה חדשה מהמורה' : notesUnread ? `${notesUnread} הודעות חדשות מהמורה` : '',
+              inboxError ? 'לא ניתן לרענן עדכונים כרגע' : '',
+            ].filter(Boolean).join(' · ')}</Text>
+            <Ionicons name="chevron-back" size={14} color="#64748b" />
           </TouchableOpacity>
         )}
 
@@ -510,6 +498,9 @@ const styles = StyleSheet.create({
   teacherInfo: { alignItems: 'flex-end', justifyContent: 'center' },
   teacherName: { fontSize: 16, fontWeight: '600', color: '#333' },
   teacherSubtext: { fontSize: 13, color: '#777', marginTop: 2 },
+  inboxRow: { flexDirection: 'row-reverse', alignItems: 'center', minHeight: 44, gap: 9,
+    paddingHorizontal: 6, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e5eef0' },
+  inboxText: { flex: 1, textAlign: 'right', writingDirection: 'rtl', color: '#334155', fontSize: 13, fontWeight: '600' },
   upcomingLessonRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#f9f9f9', alignItems: 'center' },
   upcomingLessonText: { alignItems: 'flex-end' },
   upcomingTime: { fontWeight: '700', color: '#333' },

@@ -1,86 +1,27 @@
-import { markTutorNoteSeen } from '../../utils/tutorNoteRead';
-import apiClient from '@/src/api/apiClient';
+import { useStudentInbox, type PersonalNotice } from '../../api/studentInbox';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
-import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, FlatList, Platform, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-
-interface TutorNote {
-  id: string;
-  tutorId: string;
-  content: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-type Notice = { id: string; bookingId?: string; type?: string; readAt?: string; content: string; title: string; status: 'pending' | 'resolved'; createdAt: string };
+import React, { useCallback, useState } from 'react';
+import { ActivityIndicator, FlatList, Platform, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 export default function StudentMessagesScreen({ navigation }: any) {
-  const noticeRequest = useRef(0);
-  const notesRequest = useRef(0);
-  const [notesError, setNotesError] = useState(false);
-  const [notices, setNotices] = useState<Notice[]>([]);
-  const unread = notices.filter(notice => !notice.readAt && notice.status === 'pending').length;
-  const [noticeError, setNoticeError] = useState(false);
-  const [notes, setNotes] = useState<TutorNote[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [refreshing, setRefreshing] = useState<boolean>(false);
-
-  const fetchNotes = useCallback(async () => {
-    const request = ++notesRequest.current;
-    try {
-      const res = await apiClient.get<TutorNote[]>(`/tutorNote/allNotes`);
-      if (request !== notesRequest.current) return;
-      setNotes(res.data);
-      setNotesError(false);
-      if (res.data[0]) await markTutorNoteSeen(res.data[0]);
-    } catch (err: any) {
-      if (request !== notesRequest.current) return;
-      if (err.response?.status === 403) { setNotes([]); setNotesError(false); }
-      else setNotesError(true);
-    } finally {
-      if (request === notesRequest.current) setLoading(false);
-    }
-  }, []);
-
-  const fetchNotices = useCallback(async () => {
-    const request = ++noticeRequest.current;
-    try {
-      const { data } = await apiClient.get('/notification/student');
-      if (request !== noticeRequest.current) return;
-      setNotices(data.notifications);
-      setNoticeError(false);
-    } catch {
-      if (request === noticeRequest.current) setNoticeError(true);
-    }
-  }, []);
+  const { notes, notices, personalUnread: unread, noticeError, notesError, loading, refresh,
+    setMessagesVisible, readNotice } = useStudentInbox();
+  const [refreshing, setRefreshing] = useState(false);
 
   useFocusEffect(useCallback(() => {
-    void fetchNotes();
-    void fetchNotices();
-    const subscription = AppState.addEventListener('change', state => {
-      if (state === 'active') {
-        void fetchNotes();
-        void fetchNotices();
-      }
-    });
-    return () => { noticeRequest.current++; notesRequest.current++; subscription.remove(); };
-  }, [fetchNotes, fetchNotices]));
+    setMessagesVisible(true);
+    return () => setMessagesVisible(false);
+  }, [setMessagesVisible]));
 
   const onRefresh = async () => {
     setRefreshing(true);
-    try { await Promise.all([fetchNotes(), fetchNotices()]); }
+    try { await refresh(); }
     finally { setRefreshing(false); }
   };
 
-  const openNotice = async (notice: Notice) => {
-    if (notice.status === 'pending') {
-      noticeRequest.current++;
-      try {
-        await apiClient.put(`/notification/student/${notice.id}/read`);
-        setNotices(current => current.map(item => item.id === notice.id ? { ...item, status: 'resolved', readAt: new Date().toISOString() } : item));
-      } catch { setNoticeError(true); }
-    }
+  const openNotice = async (notice: PersonalNotice) => {
+    if (notice.status === 'pending' && !notice.readAt) await readNotice(notice.id);
     if (!notice.bookingId) return;
     if (notice.type === 'BOOKING_CONFIRMED') navigation.navigate('Home', { alertBookingId: notice.bookingId });
     else navigation.navigate('History', { cancelledBookingId: notice.bookingId });
