@@ -258,8 +258,23 @@ export default function HomeScreen({ navigation, route }: any) {
           </Text>
         </View>
 
-        <Section title="כמה התקדמנו בדרך לרישיון">
+        <Section
+          title="כמה התקדמנו בדרך לרישיון"
+          action={
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="צפייה בטופס המטרות"
+              hitSlop={12}
+              activeOpacity={0.7}
+              onPress={() => navigation.navigate('ProgressForm', { studentId: userId })}
+            >
+              <Ionicons name="chevron-back-outline" size={20} color="#0194b1" />
+            </TouchableOpacity>
+          }
+        >
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="צפייה בהתקדמות ובטופס המטרות"
             onPress={() => navigation.navigate('ProgressForm', { studentId: userId })}>
             <View style={styles.progressWrapper}>
               <ProgressCircle
