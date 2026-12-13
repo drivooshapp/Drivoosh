@@ -120,6 +120,10 @@ function DrawerNavigator({ onLogout, userData: initialUserData }: any) {
             // Keep the last successful count until the next refresh.
         }
     }, []);
+    const updateInboxCount = useCallback((count: number) => {
+        sequence.current++;
+        setUnreadCount(count);
+    }, []);
     useFocusEffect(useCallback(() => {
         void refreshInbox();
         const loadUser = async () => {
@@ -267,7 +271,7 @@ function DrawerNavigator({ onLogout, userData: initialUserData }: any) {
             />
             <Drawer.Screen
                 name="Alerts"
-                component={AlertsScreen}
+                children={(props) => <AlertsScreen {...props} onUnreadChange={updateInboxCount} />}
                 options={{
                     title: 'התראות',
                     drawerLabel: () => (
