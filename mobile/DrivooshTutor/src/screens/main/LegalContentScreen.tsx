@@ -41,10 +41,18 @@ function LegalLine({ text, heading = false }: { text: string; heading?: boolean 
     const style = heading ? styles.sectionTitle : styles.sectionText;
     const numbered = text.match(/^(\d+(?:\.\d+)*\.)\s+(.+)$/);
     if (!numbered) return <Text style={style}>{text}</Text>;
+    // Separate glyphs prevent Android's bidi algorithm from reordering
+    // the digits or punctuation, even in a Hebrew system locale.
     return (
         <View style={styles.numberedRow}>
             <Text style={[style, styles.numberedBody]}>{numbered[2]}</Text>
-            <Text style={[style, styles.sectionNumber]}>{'\u200e' + numbered[1] + '\u200e'}</Text>
+            <View style={styles.numberColumn} accessible accessibilityLabel={numbered[1]}>
+                <View style={styles.numberGlyphRow} importantForAccessibility="no-hide-descendants">
+                    {Array.from(numbered[1]).map((glyph, index) => (
+                        <Text key={index} style={[style, styles.numberGlyph]}>{glyph}</Text>
+                    ))}
+                </View>
+            </View>
         </View>
     );
 }
@@ -277,7 +285,9 @@ const styles = StyleSheet.create({
     docTitle: { fontSize: 24, fontWeight: '700', color: '#111827', textAlign: 'right', marginBottom: 20, writingDirection: 'rtl' },
     numberedRow: { direction: 'ltr', flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
     numberedBody: { flex: 1 },
-    sectionNumber: { writingDirection: 'ltr', textAlign: 'right', flexShrink: 0 },
+    numberColumn: { width: 66, flexShrink: 0, direction: 'ltr', alignItems: 'flex-end' },
+    numberGlyphRow: { direction: 'ltr', flexDirection: 'row', alignItems: 'baseline' },
+    numberGlyph: { textAlign: 'center', flexShrink: 0, marginBottom: 0, fontVariant: ['tabular-nums'] },
     sectionBlock: { marginBottom: 24 },
     sectionTitle: { fontSize: 15, fontWeight: '600', color: '#111827', textAlign: 'right', writingDirection: 'rtl', marginBottom: 10 },
     sectionText: { fontSize: 14, color: '#4B5563', textAlign: 'right', writingDirection: 'rtl', lineHeight: 23, marginBottom: 10 }
