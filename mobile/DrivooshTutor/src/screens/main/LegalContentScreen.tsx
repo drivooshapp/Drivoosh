@@ -25,14 +25,27 @@ export default function LegalContentScreen({ route, navigation }: any) {
 
                 {sections.map((section, index) => (
                     <View key={index} style={styles.sectionBlock}>
-                        {section.title ? <Text style={styles.sectionTitle}>{section.title}</Text> : null}
+                        {section.title ? <LegalLine text={section.title} heading /> : null}
                         {section.paragraphs.map((paragraph, paragraphIndex) => (
-                            <Text key={paragraphIndex} style={styles.sectionText}>{paragraph.replace(/^(\d+(?:\.\d+)+\.) /, '\u2066$1\u2069 ')}</Text>
+                            <LegalLine key={paragraphIndex} text={paragraph} />
                         ))}
                     </View>
                 ))}
             </ScrollView>
         </SafeAreaView>
+    );
+}
+
+// Keep legal numbering in a physically separate LTR column on the right.
+function LegalLine({ text, heading = false }: { text: string; heading?: boolean }) {
+    const style = heading ? styles.sectionTitle : styles.sectionText;
+    const numbered = text.match(/^(\d+(?:\.\d+)*\.)\s+(.+)$/);
+    if (!numbered) return <Text style={style}>{text}</Text>;
+    return (
+        <View style={styles.numberedRow}>
+            <Text style={[style, styles.numberedBody]}>{numbered[2]}</Text>
+            <Text style={[style, styles.sectionNumber]}>{'\u200e' + numbered[1] + '\u200e'}</Text>
+        </View>
     );
 }
 
@@ -262,6 +275,9 @@ const styles = StyleSheet.create({
     backButton: { padding: 4 },
     scrollContent: { paddingHorizontal: 24, paddingTop: 28, paddingBottom: 60 },
     docTitle: { fontSize: 24, fontWeight: '700', color: '#111827', textAlign: 'right', marginBottom: 20, writingDirection: 'rtl' },
+    numberedRow: { direction: 'ltr', flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+    numberedBody: { flex: 1 },
+    sectionNumber: { writingDirection: 'ltr', textAlign: 'right', flexShrink: 0 },
     sectionBlock: { marginBottom: 24 },
     sectionTitle: { fontSize: 15, fontWeight: '600', color: '#111827', textAlign: 'right', writingDirection: 'rtl', marginBottom: 10 },
     sectionText: { fontSize: 14, color: '#4B5563', textAlign: 'right', writingDirection: 'rtl', lineHeight: 23, marginBottom: 10 }
