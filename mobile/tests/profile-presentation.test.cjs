@@ -27,7 +27,7 @@ test('tutor duration labels and optional numeric input keep zero and absence dis
     assert.equal(displayMinutes('30 דקות'), '30 דקות');
 });
 
-test('reading an action changes unread count while resolution removes it from active actions', () => {
+test('pending actions remain unread until resolved, even if previously opened', () => {
     const { presentNotifications } = require(path.join(root, 'DrivooshTutor/src/utils/notificationPresentation.js'));
     const goals = { type: 'PENDING_LESSON_FORM', status: 'pending' };
     const other = { type: 'PENDING_LESSON_FORM', status: 'pending' };
@@ -35,10 +35,20 @@ test('reading an action changes unread count while resolution removes it from ac
     const info = { type: 'STUDENT_LEFT', status: 'resolved', readAt: 'read' };
     const done = { type: 'BOOKING_REQUESTED', status: 'resolved' };
     assert.deepEqual(presentNotifications([goals, other, exit, info, done]), {
-        active: [goals, other, exit, info], unread: 2, pendingActions: 3,
+        active: [goals, other, exit, info], unread: 3, pendingActions: 3,
     });
     const read = { ...goals, readAt: 'read' };
-    assert.equal(presentNotifications([read, other, exit]).unread, 1);
+    assert.equal(presentNotifications([read, other, exit]).unread, 3);
     assert.equal(presentNotifications([read, other, exit]).pendingActions, 3);
     assert.deepEqual(presentNotifications([{ ...read, status: 'resolved' }, other, exit]).active, [other, exit]);
+});
+
+test('information disappears from unread count after reading but remains visible', () => {
+    const { presentNotifications } = require(path.join(root, 'DrivooshTutor/src/utils/notificationPresentation.js'));
+    const info = ['STUDENT_LEFT', 'STUDENT_JOINED', 'STUDENT_CANCELLED'].map(type => ({ type, status: 'pending' }));
+    const action = { type: 'BOOKING_REQUESTED', status: 'pending', readAt: 'read' };
+    assert.equal(presentNotifications([...info, action]).unread, 4);
+    const seen = info.map(item => ({ ...item, status: 'resolved', readAt: 'read' }));
+    assert.deepEqual(presentNotifications([...seen, action]), { active: [...seen, action], unread: 1, pendingActions: 1 });
+    assert.equal(presentNotifications([...seen, { ...action, status: 'resolved' }]).unread, 0);
 });
