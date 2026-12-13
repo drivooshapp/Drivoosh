@@ -41,14 +41,16 @@ function LegalLine({ text, heading = false }: { text: string; heading?: boolean 
     const style = heading ? styles.sectionTitle : styles.sectionText;
     const numbered = text.match(/^(\d+(?:\.\d+)*\.)\s+(.+)$/);
     if (!numbered) return <Text style={style}>{text}</Text>;
-    // Separate glyphs prevent Android's bidi algorithm from reordering
-    // the digits or punctuation, even in a Hebrew system locale.
+    // In an RTL list, the final delimiter belongs next to the Hebrew body
+    // (physically on the left); internal decimal separators stay in LTR order.
+    // Keep the stored clause identifier unchanged and only arrange its glyphs.
+    const visualGlyphs = ['.', ...Array.from(numbered[1].slice(0, -1))];
     return (
         <View style={styles.numberedRow}>
             <Text style={[style, styles.numberedBody]}>{numbered[2]}</Text>
             <View style={styles.numberColumn} accessible accessibilityLabel={numbered[1]}>
                 <View style={styles.numberGlyphRow} importantForAccessibility="no-hide-descendants">
-                    {Array.from(numbered[1]).map((glyph, index) => (
+                    {visualGlyphs.map((glyph, index) => (
                         <Text key={index} style={[style, styles.numberGlyph]}>{glyph}</Text>
                     ))}
                 </View>
@@ -283,9 +285,9 @@ const styles = StyleSheet.create({
     backButton: { padding: 4 },
     scrollContent: { paddingHorizontal: 24, paddingTop: 28, paddingBottom: 60 },
     docTitle: { fontSize: 24, fontWeight: '700', color: '#111827', textAlign: 'right', marginBottom: 20, writingDirection: 'rtl' },
-    numberedRow: { direction: 'ltr', flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+    numberedRow: { direction: 'ltr', flexDirection: 'row', alignItems: 'flex-start', gap: 5 },
     numberedBody: { flex: 1 },
-    numberColumn: { width: 66, flexShrink: 0, direction: 'ltr', alignItems: 'flex-end' },
+    numberColumn: { flexShrink: 0, direction: 'ltr', alignItems: 'flex-end' },
     numberGlyphRow: { direction: 'ltr', flexDirection: 'row', alignItems: 'baseline' },
     numberGlyph: { textAlign: 'center', flexShrink: 0, marginBottom: 0, fontVariant: ['tabular-nums'] },
     sectionBlock: { marginBottom: 24 },
