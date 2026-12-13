@@ -1,10 +1,11 @@
-import { isActionNotice, presentNotifications } from '../../utils/notificationPresentation';
+import { isActionNotice, isUnreadNotice, presentNotifications } from '../../utils/notificationPresentation';
 import React, { useState, useCallback, useRef } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { Alert, AppState, StyleSheet, Text, View, ScrollView, RefreshControl, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import apiClient from '../../api/apiClient';
 import LoadingScreen from '@/src/components/LoadingScreen';
+import { getSessionToken } from '../../api/session';
 
 
 const goalTypes = ['PENDING_LESSON_FORM', 'STUDENT_QUIT_PENDING_GOALS'];
@@ -24,7 +25,7 @@ interface NotificationItem {
   createdAt?: string;
 }
 
-export default function AlertsScreen({ navigation }: any) {
+export default function AlertsScreen({ navigation, onUnreadChange }: { navigation: any; onUnreadChange: (count: number) => void }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(false);
@@ -34,16 +35,37 @@ export default function AlertsScreen({ navigation }: any) {
   const fetchNotifications = useCallback(async () => {
     const request = ++sequence.current;
     try {
+      const token = await getSessionToken();
+      if (!token || request !== sequence.current) return;
       const { data } = await apiClient.get('/notification/notifications');
-      if (request !== sequence.current) return;
-      setNotifications(data.notifications);
-      setError(false);
+      if (request !== sequence.current || token !== await getSessionToken()) return;
+      const rows: NotificationItem[] = data.notifications;
+      setNotifications(rows);
+      onUnreadChange(presentNotifications(rows).unread);
+      // Mark only informational notices that were actually loaded on this screen.
+      const information = rows.filter(item => !isActionNotice(item) && !item.readAt && item.status === 'pending');
+      const seen = new Set<string>();
+      let failed = false;
+      for (let offset = 0; offset < information.length; offset += 8) {
+        if (request !== sequence.current || token !== await getSessionToken()) return;
+        const batch = information.slice(offset, offset + 8);
+        const results = await Promise.allSettled(batch.map(item => apiClient.put(`/notification/notifications/${item.id}/read`)));
+        results.forEach((result, index) => {
+          if (result.status === 'fulfilled') seen.add(batch[index].id);
+          else failed = true;
+        });
+      }
+      if (request !== sequence.current || token !== await getSessionToken()) return;
+      const updated = rows.map(item => seen.has(item.id) ? { ...item, status: 'resolved' as const, readAt: new Date().toISOString() } : item);
+      setNotifications(updated);
+      onUnreadChange(presentNotifications(updated).unread);
+      setError(failed);
     } catch {
       if (request === sequence.current) setError(true);
     } finally {
       if (request === sequence.current) { setLoading(false); setRefreshing(false); }
     }
-  }, []);
+  }, [onUnreadChange]);
 
   useFocusEffect(useCallback(() => {
     void fetchNotifications();
@@ -54,13 +76,6 @@ export default function AlertsScreen({ navigation }: any) {
   }, [fetchNotifications]));
 
   const handleNotificationPress = async (item: NotificationItem) => {
-    if (!item.readAt) {
-      try {
-        await apiClient.put(`/notification/notifications/${item.id}/read`);
-        void fetchNotifications();
-      } catch { Alert.alert('שגיאה', 'לא ניתן לסמן את ההתראה כנקראה. אפשר לרענן ולנסות שוב.'); }
-    }
-
     if (goalTypes.includes(item.type)) {
       if (item.status === 'pending' && item.studentAccessible && (!item.bookingId || item.bookingStatus === 'confirmed')) {
         navigation.navigate('StudentsStack', { initial: false, screen: 'ProgressFormScreen', params: {
@@ -117,13 +132,19 @@ export default function AlertsScreen({ navigation }: any) {
       <View style={styles.topHeader}>
         <View style={styles.headerTextContainer}>
           <Text style={styles.welcomeTitle}>התראות המערכת</Text>
-          <Text style={styles.welcomeSub}>כל העדכונים והפעולות הממתינים לטיפולך</Text>
+          <Text style={styles.welcomeSub}>עדכונים שוטפים ופעולות הממתינות לטיפול</Text>
         </View>
-        {(unread > 0 || pendingActions > 0) && (
-          <View style={styles.counterBadge}>
-            <Text style={styles.counterText}>{unread} לא נקראו · {pendingActions} לטיפול</Text>
+        <View style={styles.summaryRow}>
+          <View style={styles.summaryItem}>
+            <Text style={styles.summaryNumber}>{unread}</Text>
+            <Text style={styles.summaryLabel}>לא נקראו</Text>
           </View>
-        )}
+          <View style={styles.summaryDivider} />
+          <View style={styles.summaryItem}>
+            <Text style={styles.summaryNumber}>{pendingActions}</Text>
+            <Text style={styles.summaryLabel}>ממתינות לטיפול</Text>
+          </View>
+        </View>
       </View>
 
       {error && <Text style={styles.alertText}>לא ניתן לרענן התראות. נסו שוב.</Text>}
@@ -144,7 +165,7 @@ export default function AlertsScreen({ navigation }: any) {
 
             <View style={styles.cardBodyRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.alertText}>{!item.readAt && item.status === 'pending' ? '● ' : ''}{item.title ?? (goalTypes.includes(item.type) ? 'עדכון מטרות' : 'התראת מערכת')}</Text>
+                <Text style={styles.alertText}>{isUnreadNotice(item) ? '● ' : ''}{item.title ?? (goalTypes.includes(item.type) ? 'עדכון מטרות' : 'התראת מערכת')}</Text>
                 <Text style={styles.alertText}>{item.content}</Text>
                 {isActionNotice(item) && <Text style={styles.dateText}>ממתין לטיפול</Text>}
               </View>
@@ -167,12 +188,15 @@ export default function AlertsScreen({ navigation }: any) {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F8FAFC' },
   content: { padding: 20, paddingBottom: 40 },
-  topHeader: { flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 },
-  headerTextContainer: { alignItems: 'flex-end', flex: 1 },
-  welcomeTitle: { fontSize: 20, fontWeight: '800', color: '#0F172A', letterSpacing: -0.5 },
-  welcomeSub: { fontSize: 13, color: '#64748B', marginTop: 3 },
-  counterBadge: { paddingLeft: 5 },
-  counterText: { color: '#a7a7a7', fontSize: 17 },
+  topHeader: { marginBottom: 24, gap: 14 },
+  headerTextContainer: { alignItems: 'stretch' },
+  welcomeTitle: { fontSize: 20, fontWeight: '700', color: '#0F172A', textAlign: 'right' },
+  welcomeSub: { fontSize: 13, color: '#64748B', marginTop: 5, textAlign: 'right', lineHeight: 20 },
+  summaryRow: { direction: 'ltr', flexDirection: 'row-reverse', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 12, borderWidth: 1, borderColor: '#E2E8F0', paddingVertical: 12 },
+  summaryItem: { flex: 1, alignItems: 'center', gap: 3 },
+  summaryNumber: { fontSize: 21, fontWeight: '600', color: '#019cbb' },
+  summaryLabel: { fontSize: 12, color: '#64748B', textAlign: 'center' },
+  summaryDivider: { width: StyleSheet.hairlineWidth, height: 32, backgroundColor: '#E2E8F0' },
   alertCard: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: '#dfdfdf' },
   cardHeaderRow: { flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, borderBottomWidth: 1, borderBottomColor: '#F1F5F9', paddingBottom: 6 },
   dateText: { fontSize: 11, color: '#94A3B8', fontWeight: '600' },

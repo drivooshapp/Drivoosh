@@ -74,7 +74,7 @@ function CustomDrawerContent(props: any) {
         <View style={{ marginTop: 'auto', borderTopWidth: 1, borderTopColor: '#eee' }}>
           <DrawerItem
             label="התנתקות"
-            labelStyle={{ color: '#348d9f', textAlign: 'right', fontSize: 18, fontWeight: '600' }}
+            labelStyle={{ color: '#348d9f', textAlign: 'right', fontSize: 18, fontWeight: '400' }}
             icon={() => <Ionicons name="log-out-outline" size={22} color="#348d9f" />}
             onPress={() => props.onLogout()}
           />
@@ -103,7 +103,7 @@ function DrawerNavigator({ onLogout, userData }: any) {
         drawerActiveBackgroundColor: '#47b4c91a',
         drawerLabelStyle: {
           fontSize: 18,
-          fontWeight: '700',
+          fontWeight: '400',
           textAlign: 'right',
         },
 
@@ -186,7 +186,7 @@ function DrawerNavigator({ onLogout, userData }: any) {
               width: '100%',
               paddingLeft: 8
             }}>
-              <Text style={{ fontSize: 18, color: '#333', textAlign: 'right' }}>הודעות מהמורה</Text>
+              <Text style={{ fontSize: 18, fontWeight: '400', color: '#333', textAlign: 'right' }}>הודעות מהמורה</Text>
               {total > 0 && (
                 <View style={{
                   backgroundColor: '#b7b6b6',
